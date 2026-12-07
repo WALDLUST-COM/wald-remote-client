@@ -20,4 +20,5 @@ AGENTS.md
 - 작업 전 `docs/HANDOVER_SPEC.md` 의 §0 사용 규칙·§3 용어집, 그리고 맡은 요구의 '관련 Q'(★ = 차단)와 '의존'을 확인한다. 착수 조건이 안 되면 착수하지 않는다.
 - 저장소·CI·관리 빌드·heartbeat·API 서버·운영 인프라의 확인된 사실은 명세 §2(F-32 이후)와 부록 C(인수인계 문서 요지, 원본은 `docs/HANDOVER.md`)에 있다. 운영 서버·어드민 작업은 이 저장소 밖(비공개 저장소)에서 한다.
 - 커밋·PR 제목에 요구 ID(P0-xx, ADM-xx, DSK-xx, UI-xx, SRV-xx)를 적는다. 예: `feat(DSK-08): 로컬 파일 더블클릭 열기`
+- 변경 커밋(병합·버전 커밋 말고) 본문 끝 `Co-Authored-By` 위에 `Release-Scope: control|controlled|all|none|<카탈로그 id,…>` 를 적는다(뒤에 `:<os>,…` 로 OS 를 좁힐 수 있다). control = 접속을 거는 쪽(양방향·직원용 폰 앱), controlled = 접속을 받는 쪽(양방향·수신 전용), 헷갈리면 all. 릴리즈는 이 값으로 닿는 설치 파일 종류만 낸다(결정 D57 — 문서 저장소 `docs/handover/RELEASE_SCOPE.md`, 점검 `wald-build/release-matrix.py`).
 - 업스트림 기준 버전은 1.4.8 이고 포크 분기점은 그 뒤 17커밋이다(명세 F-33). 업스트림 파일은 최소 diff 로 고친다(AGENTS.md 'Editing Hygiene').
