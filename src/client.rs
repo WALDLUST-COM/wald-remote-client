@@ -689,6 +689,13 @@ impl Client {
             if connect_timeout < MIN {
                 connect_timeout = MIN;
             }
+            // wald-remote fork: with a relay to fall back on, do not wait up to 18s for a direct
+            // connection that is going to fail (first connect to a peer behind NAT, DSK-04).
+            // Successful direct connections take well under a second.
+            const WALD_MAX_WITH_RELAY: u64 = 3000;
+            if !relay_server.is_empty() && connect_timeout > WALD_MAX_WITH_RELAY {
+                connect_timeout = WALD_MAX_WITH_RELAY;
+            }
         }
         log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
         let start = std::time::Instant::now();
