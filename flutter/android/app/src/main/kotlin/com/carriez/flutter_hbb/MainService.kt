@@ -897,10 +897,12 @@ class MainService : Service() {
         // 비밀번호로만 받는 기기(approve-mode=password — 수신 전용)는 기기에서 수락할 수 없고 제어측이 비밀번호를 넣는 동안의
         // 요청이라 소리 없이 문구만, 기기에서 수락하는 기기는 지금처럼 알린다. 인증되면 '연결됨'으로, 그만두면 stop_capture 에서 되돌린다.
         // Waldlust(DSK-07): 접속한 쪽 이름(username)은 알림에 넣지 않는다(부록 A-31).
+        // Waldlust(DSK-02 — 부록 A-83): 접속한 쪽 ID 도 넣지 않는다. Android 15 는 숫자만 있는 알림 문구를 인증번호로 보고
+        // 화면 공유 중 이 앱 화면을 통째로 가린다(화면 공유 보호 — 화면 공유가 끝날 때까지 원격 화면에서 이 앱만 검게 나옴).
         if (FFI.getOption("approve-mode") == "password") {
-            updateForegroundNotification(translate("Incoming connection"), "$type:$peerId", false)
+            updateForegroundNotification(translate("Incoming connection"), type, false)
         } else {
-            updateForegroundNotification(translate("Do you accept?"), "$type:$peerId", true)
+            updateForegroundNotification(translate("Do you accept?"), type, true)
         }
     }
 
@@ -916,7 +918,8 @@ class MainService : Service() {
         // Waldlust(DSK-02 — 부록 A-78): 비밀번호로만 받는 기기(approve-mode=password — 수신 전용)는 소리·헤드업 없이
         // 문구만 바꾼다. 늘 떠 있는 서비스 알림의 헤드업이 Android 9 보드에서 사라지지 않고 상단바를 펼쳐 둔 채 남았다.
         val alert = FFI.getOption("approve-mode") != "password"
-        updateForegroundNotification("$type ${translate("Established")}", peerId, alert)
+        // Waldlust(DSK-02 — 부록 A-83): 접속한 쪽 ID 는 넣지 않는다(loginRequestNotification 참고) — 본문은 기본 문구.
+        updateForegroundNotification("$type ${translate("Established")}", null, alert)
     }
 
     private fun voiceCallRequestNotification(
@@ -930,7 +933,8 @@ class MainService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentTitle(translate("Do you accept?"))
             // Waldlust(DSK-07): 접속한 쪽 이름(username)은 알림에 넣지 않는다(부록 A-31).
-            .setContentText("$type:$peerId")
+            // Waldlust(DSK-02 — 부록 A-83): ID 도 넣지 않는다(loginRequestNotification 참고).
+            .setContentText(type)
             .build()
         notificationManager.notify(getClientNotifyID(clientID), notification)
     }
