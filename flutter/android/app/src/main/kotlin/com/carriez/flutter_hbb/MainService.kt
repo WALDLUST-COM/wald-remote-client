@@ -18,6 +18,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.content.res.Configuration
@@ -279,6 +280,8 @@ class MainService : Service() {
 
     // video
     private var mediaProjection: MediaProjection? = null
+    // Waldlust(DSK-02): targetSdk 34 — 포그라운드 서비스에 mediaProjection 유형을 넣을지(Android 14+ 만 씀, createForegroundNotification)
+    private var waldProjectionFgs = false
     private var surface: Surface? = null
     private val sendVP9Thread = Executors.newSingleThreadExecutor()
     private var videoEncoder: MediaCodec? = null
@@ -404,6 +407,10 @@ class MainService : Service() {
         Log.d("whichService", "this service: ${Thread.currentThread()}")
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACT_INIT_MEDIA_PROJECTION_AND_SERVICE) {
+            // Waldlust(DSK-02): targetSdk 34 — 동의 결과가 왔거나 이미 화면 공유 중일 때만 mediaProjection 유형으로 올린다.
+            // getMediaProjection 은 그 유형이 켜진 뒤에 불러야 한다(아래).
+            val projectionResult = intent.getParcelableExtra<Intent>(EXT_MEDIA_PROJECTION_RES_INTENT)
+            waldProjectionFgs = projectionResult != null || mediaProjection != null
             createForegroundNotification()
             // Waldlust(DSK-02 2단계): 서비스가 켜진 채 이 앱이 강제 종료되면 도우미가 다시 깨운다
             WaldInputBridge.setMainServiceRunning(true)
@@ -420,7 +427,13 @@ class MainService : Service() {
             val mediaProjectionManager =
                 getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
-            intent.getParcelableExtra<Intent>(EXT_MEDIA_PROJECTION_RES_INTENT)?.let {
+            projectionResult?.let {
+                if (!waldProjectionFgs) {
+                    // 시스템이 mediaProjection 유형을 거절했다 — getMediaProjection 이 SecurityException 으로 죽으니 부르지 않는다.
+                    // 다시 요청하지 않는다(같은 이유로 또 거절돼 동의 창만 되풀이된다).
+                    Log.e(logTag, "mediaProjection foreground type refused, screen capture unavailable")
+                    return@let
+                }
                 mediaProjection =
                     mediaProjectionManager.getMediaProjection(Activity.RESULT_OK, it)
                 waldPrepareProjection() // Waldlust(DSK-02): Android 14 재동의 창 막기·중지 감지
@@ -700,6 +713,15 @@ class MainService : Service() {
         mediaProjection = null
         _isReady = false
         checkMediaPermission()
+        // Waldlust(DSK-02): targetSdk 34 — 화면 공유가 끝났으니 mediaProjection 유형을 내린다(다음 동의 때 다시 올린다).
+        waldProjectionFgs = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                createForegroundNotification()
+            } catch (e: Exception) {
+                Log.w(logTag, "foreground type downgrade failed: $e")
+            }
+        }
     }
 
     // https://github.com/bk138/droidVNC-NG/blob/b79af62db5a1c08ed94e6a91464859ffed6f4e97/app/src/main/java/net/christianbeier/droidvnc_ng/MediaProjectionService.java#L250
@@ -840,7 +862,29 @@ class MainService : Service() {
             .setColor(ContextCompat.getColor(this, R.color.primary))
             .setWhen(System.currentTimeMillis())
             .build()
-        startForeground(DEFAULT_NOTIFY_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            waldStartForegroundTyped(notification)
+        } else {
+            startForeground(DEFAULT_NOTIFY_ID, notification)
+        }
+    }
+
+    // Waldlust(DSK-02): targetSdk 34 — Android 14+ 는 유형을 지정한다. 동의 전(부팅·대기)은 specialUse, 동의 뒤에는 mediaProjection 을 더한다.
+    // 동의 없이 mediaProjection 으로 시작하면 SecurityException 이라 매니페스트 유형 전부(옛 호출)로는 띄울 수 없다.
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun waldStartForegroundTyped(notification: Notification) {
+        val specialUse = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (waldProjectionFgs) {
+            try {
+                startForeground(DEFAULT_NOTIFY_ID, notification,
+                    specialUse or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                return
+            } catch (e: SecurityException) {
+                Log.e(logTag, "mediaProjection foreground type refused: $e")
+                waldProjectionFgs = false
+            }
+        }
+        startForeground(DEFAULT_NOTIFY_ID, notification, specialUse)
     }
 
     private fun loginRequestNotification(

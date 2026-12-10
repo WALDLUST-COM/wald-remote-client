@@ -110,8 +110,9 @@ android {
         // Waldlust(Q-29, D35): 공식 RustDesk(com.carriez.flutter_hbb)와 겹치지 않는 자사 ID. Kotlin 네임스페이스(package)는 그대로 둔다.
         applicationId "co.kr.waldlust.remote"
         minSdkVersion 22
-        // Waldlust(DSK-12): 폰(발신 전용)만 34 — GMS 폰의 Play 프로텍트 사이드로드 차단. 키오스크는 33(D39).
-        targetSdkVersion waldOutgoing ? 34 : 33
+        // Waldlust(DSK-12·DSK-02): 34 — 33 은 GMS 기기에서 Play 프로텍트가 사이드로드를 막는다('이전 버전용 앱').
+        // 35 는 부팅 때 mediaProjection 포그라운드 서비스를 못 띄우고 오버레이 예외가 좁아져 무인 수신이 깨진다(DSK-02 A-44 기록).
+        targetSdkVersion 34
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
         buildConfigField "boolean", "WALD_OUTGOING", "${waldOutgoing}"

@@ -99,7 +99,7 @@ object WaldInputBridge {
         appContext = app
         WaldInjector.ensureBound(app) // 결정 D47 — 플랫폼 키 입력 플러그인(있을 때만)
         if (!receiverRegistered) {
-            // 시스템 방송만 받는다(targetSdk 33 — 내보내기 플래그 불필요).
+            // 시스템 방송만 받는다(보호된 시스템 방송이라 targetSdk 34 도 내보내기 플래그 불필요).
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
                 addAction(Intent.ACTION_PACKAGE_REPLACED)
