@@ -38,6 +38,9 @@ bool _waldInjectPrompted = false;
 /// 도우미에 입력 제어 기능이 있다(마지막으로 읽은 값) — 입력 제어 안내(server_model.dart showInputWarnAlert)가 도우미 항목을 가리킨다.
 bool waldHelperInputCapable = false;
 
+/// 이 앱에 접근성(입력)이 있다(마지막으로 읽은 값) — 수신 전용은 없어 입력 제어는 도우미로만 된다(부록 A-83).
+bool waldMainInputDeclared = true;
+
 class _WaldHelperStatus {
   final bool installed;
   final bool hasBundle;
@@ -75,6 +78,7 @@ class _WaldHelperStatus {
       final m = await platformFFI.invokeMethod('wald_helper_status');
       if (m is! Map) return null;
       waldHelperInputCapable = m['inputCapable'] == true;
+      waldMainInputDeclared = m['mainInput'] != false;
       return _WaldHelperStatus(
           m['installed'] == true,
           m['hasBundle'] == true,

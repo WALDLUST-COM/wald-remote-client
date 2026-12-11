@@ -15,7 +15,8 @@ import '../common/formatter/id_formatter.dart';
 import '../desktop/pages/server_page.dart' as desktop;
 import '../desktop/widgets/tabbar_widget.dart';
 import '../mobile/pages/server_page.dart';
-import '../mobile/widgets/wald_helper_card.dart' show waldHelperInputCapable;
+import '../mobile/widgets/wald_helper_card.dart'
+    show waldHelperInputCapable, waldMainInputDeclared;
 import 'model.dart';
 
 const kLoginDialogTag = "LOGIN";
@@ -917,6 +918,20 @@ String getLoginDialogTag(int id) {
 }
 
 showInputWarnAlert(FFI ffi) {
+  // Waldlust(DSK-02 — 부록 A-83): 수신 전용은 이 앱에 접근성이 없다 — 도우미가 없으면(또는 입력 기능이 없는 옛 도우미면)
+  // 시스템 설정에 켤 항목이 없으니 도우미 설치부터 안내한다.
+  if (!waldMainInputDeclared && !waldHelperInputCapable) {
+    ffi.dialogManager.show((setState, close, context) {
+      return CustomAlertDialog(
+        title: Text(translate("How to get Android input permission?")),
+        content: Text(translate("wald-input-needs-helper-tip")),
+        actions: [dialogButton("OK", onPressed: close)],
+        onSubmit: close,
+        onCancel: close,
+      );
+    });
+    return;
+  }
   ffi.dialogManager.show((setState, close, context) {
     submit() {
       AndroidPermissionManager.startAction(kActionAccessibilitySettings);

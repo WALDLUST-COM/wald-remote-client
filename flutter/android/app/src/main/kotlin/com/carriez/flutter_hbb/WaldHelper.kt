@@ -90,6 +90,8 @@ object WaldHelper {
             // 2단계(결정 D41): 도우미에 입력 제어 기능이 있는가 / 도우미 입력 제어가 켜져 있는가
             "inputCapable" to (installed != null && WaldInputBridge.helperInputComponent(context) != null),
             "inputOn" to WaldInputBridge.isHelperInputOn(),
+            // 이 앱에 접근성이 있는가 — 수신 전용은 없어 입력 제어는 도우미로만 된다(부록 A-83)
+            "mainInput" to RootUtil.mainInputDeclared(context),
             // 입력 플러그인(결정 D48): 이 기기 플랫폼 키와 맞는 플러그인이 들어 있는가 / 깔렸는가 / 더 새 것이 있는가 / 쓰고 있는가
             "injectApplicable" to WaldInjector.applicable(context),
             "injectInstalled" to inject.isInstalled(context),
