@@ -370,6 +370,9 @@ object WaldInputBridge {
         return isHelperListedInSettings(app)
     }
 
+    /** adb 권한으로 켠 도우미 접근성을 시스템이 거절했고 아직 꺼져 있다 — '제한된 설정'(부록 A-83). */
+    fun isHelperInputRefused(): Boolean = RootUtil.refusedService == HELPER_INPUT_SERVICE && !isHelperInputOn()
+
     private fun isHelperListedInSettings(context: Context): Boolean {
         val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return current.split(':').any { ComponentName.unflattenFromString(it) == HELPER_INPUT_SERVICE }

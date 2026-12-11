@@ -72,6 +72,8 @@ class MainActivity : FlutterActivity() {
         WaldInjector.bundle.resumePendingInstall(this) // 입력 플러그인도(결정 D48)
         // Waldlust(DSK-01 — 결정 D44): 앱 안 업데이트도 같다.
         WaldSelfUpdate.resumePendingInstall(this)
+        // 부록 A-83: 도우미 접근성 켜기가 '제한된 설정'으로 거절됐으면 설정에서 허용하고 돌아왔을 수 있다 — 다시 켠다.
+        if (WaldInputBridge.isHelperInputRefused()) RootUtil.enableInputServiceIfPermitted(this)
         val inputPer = WaldInputBridge.isInputOpen()
         activity.runOnUiThread {
             flutterMethodChannel?.invokeMethod(
@@ -201,6 +203,9 @@ class MainActivity : FlutterActivity() {
                 }
                 "wald_helper_install" -> {
                     result.success(WaldHelper.install(this@MainActivity))
+                }
+                "wald_helper_open_info" -> {
+                    result.success(WaldHelper.openAppInfo(this@MainActivity))
                 }
                 // 결정 D48: 이 기기 플랫폼 키와 맞는 입력 플러그인(앱 안 설치 파일)을 설치한다.
                 "wald_inject_install" -> {

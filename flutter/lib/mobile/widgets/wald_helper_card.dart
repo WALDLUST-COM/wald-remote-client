@@ -48,6 +48,7 @@ class _WaldHelperStatus {
   final bool adbGranted;
   final bool inputCapable;
   final bool inputOn;
+  final bool inputRestricted;
   final bool injectApplicable;
   final bool injectInstalled;
   final bool injectNeedsUpdate;
@@ -61,6 +62,7 @@ class _WaldHelperStatus {
       this.adbGranted,
       this.inputCapable,
       this.inputOn,
+      this.inputRestricted,
       this.injectApplicable,
       this.injectInstalled,
       this.injectNeedsUpdate,
@@ -86,6 +88,7 @@ class _WaldHelperStatus {
           m['adbGranted'] == true,
           m['inputCapable'] == true,
           m['inputOn'] == true,
+          m['inputRestricted'] == true,
           m['injectApplicable'] == true,
           m['injectInstalled'] == true,
           m['injectNeedsUpdate'] == true,
@@ -204,7 +207,13 @@ class _WaldHelperCardState extends State<WaldHelperCard>
     AndroidPermissionManager.startAction(kActionAccessibilitySettings);
   }
 
+  // 도우미 앱 정보 — ⋮ '제한된 설정 허용'(부록 A-83). 도우미는 아이콘이 없어 앱 목록에서 찾기 어렵다.
+  void _openHelperInfo() {
+    platformFFI.invokeMethod('wald_helper_open_info');
+  }
+
   // 도우미가 최신인데 도우미 입력 제어가 꺼져 있고 adb 설정도 없으면 한 번 켜라고 권한다(adb 가 있으면 앱이 켠다).
+  // adb 가 있어도 시스템이 켜기를 거절했으면('제한된 설정' — 부록 A-83) 허용하는 순서를 한 번 알린다.
   void _maybePromptInput(_WaldHelperStatus status, bool serviceRunning) {
     if (status.inputOn) _waldHelperInputSeenOn = true;
     if (_waldHelperInputPrompted ||
@@ -213,7 +222,7 @@ class _WaldHelperCardState extends State<WaldHelperCard>
         !status.helperOk ||
         !status.inputCapable ||
         status.inputOn ||
-        status.adbGranted) {
+        (status.adbGranted && !status.inputRestricted)) {
       return;
     }
     _waldHelperInputPrompted = true;
@@ -221,7 +230,9 @@ class _WaldHelperCardState extends State<WaldHelperCard>
       if (!mounted) return;
       gFFI.dialogManager.show((setState, close, context) => CustomAlertDialog(
             title: Text(translate('wald-helper-input-prompt-title')),
-            content: Text(translate('wald-helper-input-prompt-tip')),
+            content: Text(translate(status.inputRestricted
+                ? 'wald-helper-input-restricted-tip'
+                : 'wald-helper-input-prompt-tip')),
             actions: [
               dialogButton('wald-helper-later',
                   onPressed: close, isOutline: true),
@@ -334,14 +345,25 @@ class _WaldHelperCardState extends State<WaldHelperCard>
               title: translate('wald-helper-input-row'),
               tip: translate(status.inputOn
                   ? 'wald-helper-input-on-tip'
-                  : 'wald-helper-input-off-tip'),
+                  : (status.inputRestricted
+                      ? 'wald-helper-input-restricted-tip'
+                      : 'wald-helper-input-off-tip')),
               action: status.inputOn
                   ? null
-                  : ElevatedButton.icon(
-                      icon: Icon(waldIcon(Icons.settings)),
-                      onPressed: _openAccessibilitySettings,
-                      label: Text(translate('wald-helper-input-open'),
-                          strutStyle: waldButtonStrut())),
+                  : Wrap(spacing: 8, runSpacing: 8, children: [
+                      ElevatedButton.icon(
+                          icon: Icon(waldIcon(Icons.settings)),
+                          onPressed: _openAccessibilitySettings,
+                          label: Text(translate('wald-helper-input-open'),
+                              strutStyle: waldButtonStrut())),
+                      // Android 13+ '제한된 설정'은 도우미 앱 정보 ⋮ 에서 푼다
+                      if (androidVersion >= 33)
+                        OutlinedButton.icon(
+                            icon: Icon(waldIcon(Icons.info_outline)),
+                            onPressed: _openHelperInfo,
+                            label: Text(translate('wald-helper-open-info'),
+                                strutStyle: waldButtonStrut())),
+                    ]),
             ),
           ],
           if (status.injectApplicable) ...[
