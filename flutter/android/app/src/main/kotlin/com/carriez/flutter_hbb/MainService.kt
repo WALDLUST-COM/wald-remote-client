@@ -457,7 +457,8 @@ class MainService : Service() {
         updateScreenInfo(newConfig.orientation)
     }
 
-    private var lastProjectionRequestMs = 0L
+    // 0 이면 부팅 12초 안(elapsedRealtime < 12초)의 첫 요청까지 막혀, 빨리 부팅하는 기기는 재부팅 뒤 화면 공유가 안 켜진다(부록 A-83).
+    private var lastProjectionRequestMs = -12_000L
     // Waldlust(DSK-02): 다른 앱(AnyDesk 등)이 화면 공유를 가져가 토큰이 없을 때 접속이 오면, 동의를 다시 받은 뒤 캡처를 시작해야 한다.
     // 이게 없으면 동의를 받아도 그 접속은 '화면 기다리는 중'에 멈춘다.
     @Volatile private var waldCapturePending = false
