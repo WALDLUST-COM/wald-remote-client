@@ -83,6 +83,8 @@ protobuf {
 
 // Waldlust(DSK-12): 발신 전용(직원 폰) 변형 — build.rs·src/wald_variant.rs 와 같은 환경변수 WALDLUST_VARIANT=outgoing.
 def waldOutgoing = System.getenv('WALDLUST_VARIANT') == 'outgoing'
+// Waldlust(DSK-02 — 부록 A-83): 수신 전용은 원격 앱 접근성 선언을 뺀 매니페스트를 쓴다(입력은 도우미).
+def waldIncoming = System.getenv('WALDLUST_VARIANT') == 'incoming'
 
 android {
     compileSdkVersion 34
@@ -97,6 +99,11 @@ android {
         if (waldOutgoing) {
             ['debug', 'profile', 'release'].each {
                 sourceSets.findByName(it)?.manifest?.srcFile('src/waldOutgoing/AndroidManifest.xml')
+            }
+        }
+        if (waldIncoming) {
+            ['debug', 'profile', 'release'].each {
+                sourceSets.findByName(it)?.manifest?.srcFile('src/waldIncoming/AndroidManifest.xml')
             }
         }
     }

@@ -283,6 +283,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wald-helper-input-off-tip", "Off — turn on 'Waldlust 원격지원 입력(도우미)' in Accessibility settings. Depending on the device it is under 'Installed apps', 'Downloaded apps' or 'Services'. If it is greyed out, go to Settings → Apps → Waldlust 원격지원 도우미 → ⋮ → 'Allow restricted settings' and try again."),
         ("wald-helper-install-blocked-tip", "Google Play Protect blocked the helper. Tap [Install helper] again and choose 'More details → Install anyway' in the warning (device PIN required)."),
         ("wald-helper-input-open", "Open Accessibility settings"),
+        ("wald-input-needs-helper-tip", "Input control is handled by the helper app. Press [Install helper] under 'Auto recovery' on the home screen first ([Update helper] if the helper is already there)."),
         ("wald-helper-input-guide-tip", "On the next system settings page, turn on [Waldlust 원격지원 입력(도우미)]. You don't need to turn on the entry without '(도우미)'."),
         ("wald-helper-input-prompt-title", "Turn on helper input control?"),
         ("wald-helper-input-prompt-tip", "With the helper's input control on, remote input and screen-share auto approval keep working even after a force stop, and the one-time adb setup is not needed. Turn on 'Waldlust 원격지원 입력(도우미)' in Accessibility settings."),

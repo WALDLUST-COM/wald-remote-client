@@ -296,6 +296,7 @@ object WaldInputBridge {
         )
         WaldHelper.notifyFlutter("input")
         val app = appContext ?: return
+        if (!RootUtil.mainInputDeclared(app)) return // 수신 전용 — 이 앱 접근성이 없다(부록 A-83)
         if (ready && ContextCompat.checkSelfPermission(app, WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) {
             // 도우미 접근성이 켜졌다 — 이 앱 것은 목록에서 뺀다(입력이 한 경로로만, 설정 화면에 '켜짐'이 둘 보이지 않게).
             // 도우미가 지워지면 RootUtil 이 이 앱 것을 다시 넣는다.
@@ -317,6 +318,7 @@ object WaldInputBridge {
 
     /** 이 앱 InputService 구성요소를 끄거나(설정 목록에서 사라지고, 연결돼 있었으면 시스템이 끊는다) 매니페스트 기본값(켜짐)으로 되돌린다. */
     fun setMainInputHidden(context: Context, hidden: Boolean) {
+        if (!RootUtil.mainInputDeclared(context)) return // 수신 전용 — 숨길 구성요소가 없다(부록 A-83)
         val pm = context.packageManager
         val component = ComponentName(context, InputService::class.java)
         val wanted = if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT

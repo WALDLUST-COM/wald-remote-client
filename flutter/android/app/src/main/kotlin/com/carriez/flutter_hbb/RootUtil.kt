@@ -55,6 +55,7 @@ object RootUtil {
             WaldInputBridge.requestHelperEnable(context)
             return true
         }
+        if (!mainInputDeclared(context)) return false // 수신 전용 — 이 앱에는 접근성이 없다(입력은 도우미, 부록 A-83)
         if (InputService.isOpen) return true
         WaldInputBridge.setMainInputHidden(context, false) // 도우미가 없어졌다 — 숨겨 둔 이 앱 접근성을 먼저 되살린다(부록 A-50)
         return enableWithRetry(context, ComponentName(context, InputService::class.java)) { InputService.isOpen }
@@ -82,6 +83,26 @@ object RootUtil {
 
     @Volatile
     private var lastEnableMs = 0L
+
+    @Volatile
+    private var mainInputDeclaredCache: Boolean? = null
+
+    /**
+     * 이 앱 매니페스트에 접근성 서비스(InputService)가 있는가. 수신 전용 빌드는 뺀다(부록 A-83 — Play 프로텍트 사기 방지 강화가
+     * 접근성을 선언한 사이드로드 APK 를 우회 없이 막는다, 입력은 도우미). 없으면 이 앱 접근성을 켜거나 숨기지 않는다.
+     */
+    fun mainInputDeclared(context: Context): Boolean {
+        mainInputDeclaredCache?.let { return it }
+        val declared = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getServiceInfo(ComponentName(context, InputService::class.java), PackageManager.GET_DISABLED_COMPONENTS)
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+        mainInputDeclaredCache = declared
+        return declared
+    }
 
     /** service(기본 = 이 앱 InputService)를 접근성 목록에 넣거나 뺀다. 다른 앱 항목은 그대로 둔다. */
     fun putInputServiceEnabled(
@@ -124,13 +145,15 @@ object RootUtil {
         // 접근성(입력) 활성화 — 도우미에 입력 기능이 있으면 도우미 접근성(2단계, 결정 D41)
         // applicationId(co.kr.waldlust.remote)와 Kotlin 네임스페이스가 달라 클래스 이름은 전체 이름으로 적는다(Q-29, D35).
         val service = WaldInputBridge.helperInputComponent(context)?.flattenToString()
-            ?: "$pkg/com.carriez.flutter_hbb.InputService"
-        val current = runAsRoot("settings get secure enabled_accessibility_services")?.trim() ?: ""
-        if (!current.contains(service)) {
-            val merged = if (current.isBlank() || current == "null") service else "$current:$service"
-            runAsRoot("settings put secure enabled_accessibility_services '$merged'")
+            ?: if (mainInputDeclared(context)) "$pkg/com.carriez.flutter_hbb.InputService" else null // 수신 전용은 도우미만(부록 A-83)
+        if (service != null) {
+            val current = runAsRoot("settings get secure enabled_accessibility_services")?.trim() ?: ""
+            if (!current.contains(service)) {
+                val merged = if (current.isBlank() || current == "null") service else "$current:$service"
+                runAsRoot("settings put secure enabled_accessibility_services '$merged'")
+            }
+            runAsRoot("settings put secure accessibility_enabled 1")
         }
-        runAsRoot("settings put secure accessibility_enabled 1")
 
         // 배터리 최적화 예외(도즈 화이트리스트)
         runAsRoot("dumpsys deviceidle whitelist +$pkg")
