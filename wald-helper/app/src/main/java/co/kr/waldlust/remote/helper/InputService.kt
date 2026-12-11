@@ -121,6 +121,11 @@ class InputService : AccessibilityService() {
 
     private var fakeEditTextForTextStateCalculation: EditText? = null
 
+    // Android 13 미만: 마지막으로 입력 포커스를 받은 편집 칸(TYPE_VIEW_FOCUSED 이벤트의 source). findFocus(FOCUS_INPUT) 가
+    // 아무것도 못 줄 때만 쓴다 — SUNMI T2 mini(7.1.1)는 findFocus 를 앱의 Binder 스레드에서 처리해 Chrome·WebView 가
+    // "UserData must only be used on a single thread" 로 거부한다(2026-12-11, 원격 키보드 글자 안 들어감).
+    private var focusedEditableFromEvent: AccessibilityNodeInfo? = null
+
     private var lastX = 0
     private var lastY = 0
 
@@ -566,6 +571,17 @@ class InputService : AccessibilityService() {
             insertAccessibilityNode(linkedList, childFromFocusAccessibilityInput)
         }
 
+        if (focusInput == null) {
+            focusedEditableFromEvent?.let { node ->
+                // 이벤트 뒤에 포커스가 옮겨 갔을 수 있다 — 지금도 포커스를 가진 편집 칸일 때만 쓴다.
+                val usable = node.refresh() && node.isFocused() && node.isEditable()
+                Log.d(logTag, "focusedEditableFromEvent usable:$usable")
+                if (usable) {
+                    insertAccessibilityNode(linkedList, node)
+                }
+            }
+        }
+
         if (rootInActiveWindow != null) {
             insertAccessibilityNode(linkedList, rootInActiveWindow)
         }
@@ -696,6 +712,15 @@ class InputService : AccessibilityService() {
 
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            // Android 13 미만 키 입력용(focusedEditableFromEvent). 편집 칸이 아니면 앞의 것을 그대로 둔다 — 쓸 때 isFocused 로 거른다.
+            event.source?.let { source ->
+                if (source.isEditable()) {
+                    focusedEditableFromEvent = source
+                }
+            }
+            return
+        }
         // 화면공유 동의 팝업 자동 승인.
         if (!autoAcceptProjection) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -774,6 +799,10 @@ class InputService : AccessibilityService() {
         // 화면공유 팝업을 감지하려면 창 변경 이벤트를 받아야 한다(기본 serviceInfo 는 eventTypes=0 이라 onAccessibilityEvent 가 호출되지 않음).
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        // Android 13 미만은 키를 접근성(ACTION_SET_TEXT)으로 넣는다 — findFocus 가 안 될 때 쓸 포커스 칸을 이벤트로 기억한다.
+        if (Build.VERSION.SDK_INT < 33) {
+            info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_VIEW_FOCUSED
+        }
         // Android 7 은 feedbackType 이 0 인 서비스에 이벤트를 보내지 않는다(T2 mini 에서 확인).
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         setServiceInfo(info)
