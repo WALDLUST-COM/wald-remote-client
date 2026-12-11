@@ -392,6 +392,14 @@ if [ "$VARIANT" = outgoing ]; then
   [ -z "$LEFT" ] || die "발신 전용 APK 에 아직 있다:$LEFT"
   echo "outgoing-only: targetSdk 34, controlled-side permissions and components removed"
 fi
+# 수신 전용(부록 A-83): 원격 앱에 접근성 서비스가 없어야 한다 — 있으면 파일 앱·브라우저 설치를 Play 프로텍트 사기 방지 강화가
+# 우회 없이 막는다(입력은 도우미). src/waldIncoming 매니페스트가 없는 옛 ref 는 건너뛴다.
+if [ "$VARIANT" = incoming ] && [ -f flutter/android/app/src/waldIncoming/AndroidManifest.xml ]; then
+  IXML=$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK")
+  echo "$IXML" | grep -qF 'android.accessibilityservice' \
+    && die "수신 전용 원격 앱에 접근성 서비스가 있다(부록 A-83 — src/waldIncoming 매니페스트가 적용되지 않음)"
+  echo "incoming-only: no accessibility service in the main app (input via helper)"
+fi
 PKG_LINE=$(echo "$BADGING" | grep -E '^package:')
 if [ "$TARGET" = release ]; then
   [ "$SIGNER" = "$(tr -d ' \n' < "$KEYS/android-release.sha256")" ] || die "서명 지문이 릴리즈 키와 다르다 — 이 APK 는 배포하지 않는다"
