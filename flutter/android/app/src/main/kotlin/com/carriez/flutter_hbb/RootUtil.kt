@@ -78,7 +78,28 @@ object RootUtil {
                 handler.postDelayed({ putInputServiceEnabled(app, true, service) }, 500)
             }
         }, 1_500)
+        // 시스템이 목록에서 다시 뺐으면 켜기를 거절한 것이다 — Android 14+ 는 Play 프로텍트가 '제한된 설정'을 건 앱을
+        // adb 권한으로도 켤 수 없다(부록 A-83). 홈 카드가 '제한된 설정 허용'을 안내하고, 앱으로 돌아오면 다시 켠다.
+        handler.postDelayed({
+            val refused = !isConnected() && !isListed(app, service)
+            if (refused) Log.w(logTag, "accessibility ${service.shortClassName} refused by system (restricted settings?)")
+            val next = if (refused) service else refusedService?.takeIf { it != service }
+            if (next != refusedService) {
+                refusedService = next
+                WaldHelper.notifyFlutter("input")
+            }
+        }, 3_500)
         return true
+    }
+
+    /** 이 앱이 켠 접근성 가운데 시스템이 거절한 것(마지막 시도 기준). 없으면 null. */
+    @Volatile
+    var refusedService: ComponentName? = null
+        private set
+
+    private fun isListed(context: Context, service: ComponentName): Boolean {
+        val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return current.split(':').any { ComponentName.unflattenFromString(it) == service }
     }
 
     @Volatile

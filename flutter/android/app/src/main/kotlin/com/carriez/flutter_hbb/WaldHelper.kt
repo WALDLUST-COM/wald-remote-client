@@ -90,6 +90,8 @@ object WaldHelper {
             // 2단계(결정 D41): 도우미에 입력 제어 기능이 있는가 / 도우미 입력 제어가 켜져 있는가
             "inputCapable" to (installed != null && WaldInputBridge.helperInputComponent(context) != null),
             "inputOn" to WaldInputBridge.isHelperInputOn(),
+            // adb 권한으로 켜려 했는데 시스템이 거절했다 — Play 프로텍트 '제한된 설정'(부록 A-83)
+            "inputRestricted" to WaldInputBridge.isHelperInputRefused(),
             // 이 앱에 접근성이 있는가 — 수신 전용은 없어 입력 제어는 도우미로만 된다(부록 A-83)
             "mainInput" to RootUtil.mainInputDeclared(context),
             // 입력 플러그인(결정 D48): 이 기기 플랫폼 키와 맞는 플러그인이 들어 있는가 / 깔렸는가 / 더 새 것이 있는가 / 쓰고 있는가
@@ -109,6 +111,19 @@ object WaldHelper {
 
     /** '출처를 알 수 없는 앱 설치'를 허용하고 돌아왔으면 설치를 이어 간다. */
     fun resumePendingInstall(activity: Activity) = bundle.resumePendingInstall(activity)
+
+    /** 도우미 앱 정보 — ⋮ '제한된 설정 허용'이 여기 있다(부록 A-83). 아이콘이 없어 사람이 찾기 어렵다.
+     *  설정이 접근성 화면으로 열려 있으면 그 화면만 앞으로 와서 앱 정보가 안 뜨므로 설정 작업을 새로 연다. */
+    fun openAppInfo(context: Context): Boolean {
+        return try {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$PKG"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            true
+        } catch (e: Exception) {
+            Log.w(logTag, "open helper app info failed: ${e.message}")
+            false
+        }
+    }
 
     /** 설치 결과를 홈 카드에 알린다(server_page.dart androidChannelInit 'wald_helper_changed'). */
     fun notifyFlutter(event: String, message: String = "") {
