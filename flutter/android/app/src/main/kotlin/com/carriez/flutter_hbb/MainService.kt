@@ -26,6 +26,7 @@ import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+import android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
 import android.hardware.display.VirtualDisplay
 import android.media.*
 import android.media.projection.MediaProjection
@@ -287,6 +288,14 @@ class MainService : Service() {
     private var videoEncoder: MediaCodec? = null
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
+    // Waldlust(DSK-02): Android 11·12 시스템 UI 는 남의 비공개 가상 화면이 회전하면 죽는다(Divider 회전 콜백이
+    // 화면 정보를 못 얻어 null 을 읽는다). 화면을 돌려 쓰는 보드는 펌웨어가 가상 화면도 함께 돌린다 → 공개로 만든다.
+    private val waldVirtualDisplayFlags: Int
+        get() = if (Build.VERSION.SDK_INT in 30..32) {
+            VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR or VIRTUAL_DISPLAY_FLAG_PUBLIC
+        } else {
+            VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+        }
 
     // audio
     private val audioRecordHandle = AudioRecordHandle(this, { isStart }, { isAudioStart })
@@ -684,7 +693,7 @@ class MainService : Service() {
         try {
             virtualDisplay = mp.createVirtualDisplay(
                 "RustDeskVD",
-                SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, waldVirtualDisplayFlags,
                 if (_isStart) surface else null, null, null
             )
             Log.i(logTag, "virtual display prepared")
@@ -741,7 +750,7 @@ class MainService : Service() {
                 }
                 virtualDisplay = mp.createVirtualDisplay(
                     "RustDeskVD",
-                    SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, waldVirtualDisplayFlags,
                     s, null, null
                 )
             }
