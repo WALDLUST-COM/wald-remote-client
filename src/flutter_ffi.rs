@@ -3134,6 +3134,24 @@ pub mod server_side {
         crate::server::video_service::refresh()
     }
 
+    // Waldlust(DSK-02): 앱 화면 없이(부팅·앱 안 업데이트 뒤) 서비스만 켜지면 Flutter 의 main_set_home_dir 이
+    // 불리지 않아 홈 폴더가 비고, 파일 전송 원격 목록이 빈 화면이 된다. 서비스가 시작할 때 채운다.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_ffi_FFI_waldSetHomeDir(
+        env: JNIEnv,
+        _class: JClass,
+        home: JString,
+    ) {
+        let mut env = env;
+        if let Ok(home) = env.get_string(&home) {
+            let home: String = home.into();
+            let mut cur = config::APP_HOME_DIR.write().unwrap();
+            if cur.is_empty() && !home.is_empty() {
+                *cur = home;
+            }
+        }
+    }
+
     // Waldlust(DSK-02): MainService 가 접속 중에 다른 앱에 화면 공유를 빼앗겼다.
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_waldOnProjectionTaken(_env: JNIEnv, _class: JClass) {

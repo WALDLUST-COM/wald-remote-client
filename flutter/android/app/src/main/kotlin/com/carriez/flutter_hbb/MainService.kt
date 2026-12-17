@@ -328,6 +328,12 @@ class MainService : Service() {
         // keep the config dir same with flutter
         val prefs = applicationContext.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
         val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
+        // Waldlust(DSK-02): 앱 화면 없이 시작하면 홈 폴더가 비어 파일 전송 목록이 안 뜬다(Flutter 가 넣는 값과 같은 경로)
+        try {
+            FFI.waldSetHomeDir(Environment.getExternalStorageDirectory().absolutePath)
+        } catch (e: Exception) {
+            Log.e(logTag, "Failed to set home dir: ${e.message}", e)
+        }
         FFI.startServer(configPath, "")
         waldUseQuietChannelIfPasswordOnly()
 
