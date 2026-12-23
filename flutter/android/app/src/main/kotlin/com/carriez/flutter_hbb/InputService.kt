@@ -420,7 +420,8 @@ class InputService : AccessibilityService() {
         } else {
         }
 
-        Log.d(logTag, "onKeyEvent $keyEvent textToCommit:$textToCommit")
+        // Waldlust(DSK-02): 친 글자·키코드·칸의 글자는 남기지 않는다 — 비밀번호를 로그로 알아낼 수 있다.
+        Log.d(logTag, "onKeyEvent textLen:${textToCommit?.length} press:${keyEvent.getPress()}")
 
         var ke: KeyEventAndroid? = null
         if (Build.VERSION.SDK_INT < 33 || textToCommit == null) {
@@ -635,15 +636,20 @@ class InputService : AccessibilityService() {
 
         var success = false
 
-        Log.d(logTag, "existing text:$text textToCommit:$textToCommit textSelectionStart:$textSelectionStart textSelectionEnd:$textSelectionEnd")
+        Log.d(logTag, "existing textLen:${text?.length} textToCommitLen:${textToCommit?.length} textSelectionStart:$textSelectionStart textSelectionEnd:$textSelectionEnd")
 
         if (textToCommit != null) {
             if ((textSelectionStart == -1) || (textSelectionEnd == -1)) {
                 val newText = textToCommit
                 this.fakeEditTextForTextStateCalculation?.setText(newText)
                 success = updateTextForAccessibilityNode(node)
-            } else if (text != null) {
-                this.fakeEditTextForTextStateCalculation?.setText(text)
+            } else {
+                // Waldlust(DSK-02): 빈 칸은 글자가 null 로 오거나(Flutter 앱) 안내 문구로 온다. null 을 건너뛰면 빈 칸의
+                // 첫 글자(그 키를 떼기 전에 친 글자 모두)가 사라진다 — 둘 다 빈 글자로 본다.
+                val current = if (text == null || isShowingHint) "" else text
+                textSelectionStart = textSelectionStart.coerceIn(0, current.length)
+                textSelectionEnd = textSelectionEnd.coerceIn(0, current.length)
+                this.fakeEditTextForTextStateCalculation?.setText(current)
                 this.fakeEditTextForTextStateCalculation?.setSelection(
                     textSelectionStart,
                     textSelectionEnd

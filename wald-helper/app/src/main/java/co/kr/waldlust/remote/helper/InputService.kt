@@ -449,7 +449,8 @@ class InputService : AccessibilityService() {
     // ke: API 33 미만이거나 글자가 없을 때의 android KeyEvent(원본과 같은 조건), textToCommit: 넣을 글자, press: 원본 keyEvent.getPress().
     // minSdk(22)에서 된다 — 7.0 이상 표시(@RequiresApi N)를 뗐다. 13+ 입력기 경로는 아래에서 SDK_INT 로 가른다.
     fun onBridgeKey(ke: KeyEventAndroid?, textToCommit: String?, press: Boolean) {
-        Log.d(logTag, "onBridgeKey keyCode:${ke?.keyCode} action:${ke?.action} textLen:${textToCommit?.length} press:$press")
+        // 키코드는 남기지 않는다 — 비밀번호를 로그로 알아낼 수 있다.
+        Log.d(logTag, "onBridgeKey action:${ke?.action} textLen:${textToCommit?.length} press:$press")
 
         if (Build.VERSION.SDK_INT >= 33) {
             getInputMethod()?.let { inputMethod ->
@@ -628,8 +629,13 @@ class InputService : AccessibilityService() {
                 val newText = textToCommit
                 this.fakeEditTextForTextStateCalculation?.setText(newText)
                 success = updateTextForAccessibilityNode(node)
-            } else if (text != null) {
-                this.fakeEditTextForTextStateCalculation?.setText(text)
+            } else {
+                // Waldlust(DSK-02): 빈 칸은 글자가 null 로 오거나(Flutter 앱) 안내 문구로 온다. null 을 건너뛰면 빈 칸의
+                // 첫 글자(그 키를 떼기 전에 친 글자 모두)가 사라진다 — 둘 다 빈 글자로 본다.
+                val current = if (text == null || isShowingHint) "" else text
+                textSelectionStart = textSelectionStart.coerceIn(0, current.length)
+                textSelectionEnd = textSelectionEnd.coerceIn(0, current.length)
+                this.fakeEditTextForTextStateCalculation?.setText(current)
                 this.fakeEditTextForTextStateCalculation?.setSelection(
                     textSelectionStart,
                     textSelectionEnd
