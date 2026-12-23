@@ -1100,7 +1100,7 @@ mod tests {
         sig
     }
 
-    /// 어드민 응답. `sig` 가 None 이면 서명 없이 게시한 것(1.5.19 까지의 게시본)과 같다.
+    /// 어드민 응답. `sig` 가 None 이면 서명 없이 게시한 것(1.5.20 까지의 게시본)과 같다.
     fn answer(version: &str, sha256: &str, sig: Option<String>) -> serde_json::Value {
         let mut v = json!({
             "version": version,
