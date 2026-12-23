@@ -158,8 +158,8 @@ class _PeerCardState extends State<_PeerCard>
       children: [
         Container(
             decoration: BoxDecoration(
-              // Waldlust(DSK-04 — 부록 A-75): 임의 색 대신 회색 바탕 + 회색 플랫폼 그림(wald_ab.dart).
-              color: waldPeerAvatarBg,
+              // Waldlust(DSK-04 — 부록 A-75): 임의 색 대신 OS 별 연한 바탕 + OS 색 로고(wald_ab.dart).
+              color: waldPlatformAvatarBg(peer.platform),
               borderRadius: isPortrait
                   ? BorderRadius.circular(_tileRadius)
                   : BorderRadius.only(
@@ -305,7 +305,7 @@ class _PeerCardState extends State<_PeerCard>
               children: [
                 Expanded(
                   child: Container(
-                    color: waldPeerAvatarBg, // 부록 A-75
+                    color: waldPlatformAvatarBg(peer.platform), // 부록 A-75
                     child: Row(
                       children: [
                         Expanded(
@@ -1010,8 +1010,11 @@ class RecentPeerCard extends BasePeerCard {
       menuItems.add(_addToAb(peer));
     }
 
-    menuItems.add(MenuEntryDivider());
-    menuItems.add(_removeAction(peer.id));
+    // Waldlust(DSK-04): 앱은 기기 삭제를 하지 않는다(어드민에서) — waldAppPeerDelete.
+    if (waldAppPeerDelete) {
+      menuItems.add(MenuEntryDivider());
+      menuItems.add(_removeAction(peer.id));
+    }
     return menuItems;
   }
 
@@ -1078,8 +1081,10 @@ class FavoritePeerCard extends BasePeerCard {
       menuItems.add(_addToAb(peer));
     }
 
-    menuItems.add(MenuEntryDivider());
-    menuItems.add(_removeAction(peer.id));
+    if (waldAppPeerDelete) {
+      menuItems.add(MenuEntryDivider());
+      menuItems.add(_removeAction(peer.id));
+    }
     return menuItems;
   }
 
@@ -1138,8 +1143,10 @@ class DiscoveredPeerCard extends BasePeerCard {
       menuItems.add(_addToAb(peer));
     }
 
-    menuItems.add(MenuEntryDivider());
-    menuItems.add(_removeAction(peer.id));
+    if (waldAppPeerDelete) {
+      menuItems.add(MenuEntryDivider());
+      menuItems.add(_removeAction(peer.id));
+    }
     return menuItems;
   }
 
@@ -1220,7 +1227,7 @@ class AddressBookPeerCard extends BasePeerCard {
       menuItems.add(_addToAb(peer));
     }
     menuItems.add(_existIn());
-    if (gFFI.abModel.current.canWrite()) {
+    if (waldAppPeerDelete && gFFI.abModel.current.canWrite()) {
       menuItems.add(MenuEntryDivider());
       menuItems.add(_removeAction(peer.id));
     }

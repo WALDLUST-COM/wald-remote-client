@@ -13,6 +13,9 @@
     <!-- Waldlust: 대시보드용 설치 앱 목록 조회(Android 11+ 패키지 가시성) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Waldlust(DSK-02): targetSdk 34 — 포그라운드 서비스 유형마다 권한이 따로 있다(MainService 의 specialUse·mediaProjection) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -138,10 +141,16 @@
             android:taskAffinity=""
             android:theme="@style/Transparent" />
 
+        <!-- Waldlust(DSK-02): targetSdk 34 — 화면 공유 동의 전(부팅·대기)은 specialUse, 동의를 받으면 mediaProjection 을 더한다
+             (Android 14+ 는 동의 없이 mediaProjection 유형으로 시작하면 SecurityException — MainService.createForegroundNotification). -->
         <service
             android:name=".MainService"
             android:enabled="true"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the unattended remote support host online for authorized connections before screen capture is approved." />
+        </service>
 
         <service
             android:name=".FloatingWindowService"

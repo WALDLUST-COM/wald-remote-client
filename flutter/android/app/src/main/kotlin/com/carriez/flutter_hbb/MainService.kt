@@ -18,6 +18,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.content.res.Configuration
@@ -25,6 +26,7 @@ import android.content.res.Configuration.ORIENTATION_LANDSCAPE
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+import android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
 import android.hardware.display.VirtualDisplay
 import android.media.*
 import android.media.projection.MediaProjection
@@ -279,11 +281,21 @@ class MainService : Service() {
 
     // video
     private var mediaProjection: MediaProjection? = null
+    // Waldlust(DSK-02): targetSdk 34 — 포그라운드 서비스에 mediaProjection 유형을 넣을지(Android 14+ 만 씀, createForegroundNotification)
+    private var waldProjectionFgs = false
     private var surface: Surface? = null
     private val sendVP9Thread = Executors.newSingleThreadExecutor()
     private var videoEncoder: MediaCodec? = null
     private var imageReader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
+    // Waldlust(DSK-02): Android 11·12 시스템 UI 는 남의 비공개 가상 화면이 회전하면 죽는다(Divider 회전 콜백이
+    // 화면 정보를 못 얻어 null 을 읽는다). 화면을 돌려 쓰는 보드는 펌웨어가 가상 화면도 함께 돌린다 → 공개로 만든다.
+    private val waldVirtualDisplayFlags: Int
+        get() = if (Build.VERSION.SDK_INT in 30..32) {
+            VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR or VIRTUAL_DISPLAY_FLAG_PUBLIC
+        } else {
+            VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+        }
 
     // audio
     private val audioRecordHandle = AudioRecordHandle(this, { isStart }, { isAudioStart })
@@ -316,7 +328,14 @@ class MainService : Service() {
         // keep the config dir same with flutter
         val prefs = applicationContext.getSharedPreferences(KEY_SHARED_PREFERENCES, FlutterActivity.MODE_PRIVATE)
         val configPath = prefs.getString(KEY_APP_DIR_CONFIG_PATH, "") ?: ""
+        // Waldlust(DSK-02): 앱 화면 없이 시작하면 홈 폴더가 비어 파일 전송 목록이 안 뜬다(Flutter 가 넣는 값과 같은 경로)
+        try {
+            FFI.waldSetHomeDir(Environment.getExternalStorageDirectory().absolutePath)
+        } catch (e: Exception) {
+            Log.e(logTag, "Failed to set home dir: ${e.message}", e)
+        }
         FFI.startServer(configPath, "")
+        waldUseQuietChannelIfPasswordOnly()
 
         createForegroundNotification()
         // Waldlust(DSK-02 2단계): 원격지원 도우미의 입력 제어에 연결(부팅·도우미 깨우기로 앱 화면 없이 시작돼도)
@@ -403,6 +422,10 @@ class MainService : Service() {
         Log.d("whichService", "this service: ${Thread.currentThread()}")
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACT_INIT_MEDIA_PROJECTION_AND_SERVICE) {
+            // Waldlust(DSK-02): targetSdk 34 — 동의 결과가 왔거나 이미 화면 공유 중일 때만 mediaProjection 유형으로 올린다.
+            // getMediaProjection 은 그 유형이 켜진 뒤에 불러야 한다(아래).
+            val projectionResult = intent.getParcelableExtra<Intent>(EXT_MEDIA_PROJECTION_RES_INTENT)
+            waldProjectionFgs = projectionResult != null || mediaProjection != null
             createForegroundNotification()
             // Waldlust(DSK-02 2단계): 서비스가 켜진 채 이 앱이 강제 종료되면 도우미가 다시 깨운다
             WaldInputBridge.setMainServiceRunning(true)
@@ -419,7 +442,13 @@ class MainService : Service() {
             val mediaProjectionManager =
                 getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 
-            intent.getParcelableExtra<Intent>(EXT_MEDIA_PROJECTION_RES_INTENT)?.let {
+            projectionResult?.let {
+                if (!waldProjectionFgs) {
+                    // 시스템이 mediaProjection 유형을 거절했다 — getMediaProjection 이 SecurityException 으로 죽으니 부르지 않는다.
+                    // 다시 요청하지 않는다(같은 이유로 또 거절돼 동의 창만 되풀이된다).
+                    Log.e(logTag, "mediaProjection foreground type refused, screen capture unavailable")
+                    return@let
+                }
                 mediaProjection =
                     mediaProjectionManager.getMediaProjection(Activity.RESULT_OK, it)
                 waldPrepareProjection() // Waldlust(DSK-02): Android 14 재동의 창 막기·중지 감지
@@ -443,7 +472,8 @@ class MainService : Service() {
         updateScreenInfo(newConfig.orientation)
     }
 
-    private var lastProjectionRequestMs = 0L
+    // 0 이면 부팅 12초 안(elapsedRealtime < 12초)의 첫 요청까지 막혀, 빨리 부팅하는 기기는 재부팅 뒤 화면 공유가 안 켜진다(부록 A-83).
+    private var lastProjectionRequestMs = -12_000L
     // Waldlust(DSK-02): 다른 앱(AnyDesk 등)이 화면 공유를 가져가 토큰이 없을 때 접속이 오면, 동의를 다시 받은 뒤 캡처를 시작해야 한다.
     // 이게 없으면 동의를 받아도 그 접속은 '화면 기다리는 중'에 멈춘다.
     @Volatile private var waldCapturePending = false
@@ -669,7 +699,7 @@ class MainService : Service() {
         try {
             virtualDisplay = mp.createVirtualDisplay(
                 "RustDeskVD",
-                SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, waldVirtualDisplayFlags,
                 if (_isStart) surface else null, null, null
             )
             Log.i(logTag, "virtual display prepared")
@@ -699,6 +729,15 @@ class MainService : Service() {
         mediaProjection = null
         _isReady = false
         checkMediaPermission()
+        // Waldlust(DSK-02): targetSdk 34 — 화면 공유가 끝났으니 mediaProjection 유형을 내린다(다음 동의 때 다시 올린다).
+        waldProjectionFgs = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                createForegroundNotification()
+            } catch (e: Exception) {
+                Log.w(logTag, "foreground type downgrade failed: $e")
+            }
+        }
     }
 
     // https://github.com/bk138/droidVNC-NG/blob/b79af62db5a1c08ed94e6a91464859ffed6f4e97/app/src/main/java/net/christianbeier/droidvnc_ng/MediaProjectionService.java#L250
@@ -717,7 +756,7 @@ class MainService : Service() {
                 }
                 virtualDisplay = mp.createVirtualDisplay(
                     "RustDeskVD",
-                    SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    SCREEN_INFO.width, SCREEN_INFO.height, SCREEN_INFO.dpi, waldVirtualDisplayFlags,
                     s, null, null
                 )
             }
@@ -792,6 +831,27 @@ class MainService : Service() {
         notificationBuilder = NotificationCompat.Builder(this, notificationChannel)
     }
 
+    // Waldlust(DSK-02 — 부록 A-78): 비밀번호로만 받는 기기(approve-mode=password — 수신 전용)는 서비스 알림을
+    // 중요도 LOW 채널로 띄운다(헤드업·소리 없음, 상단바 아이콘·알림은 그대로). HIGH 채널이면 서비스 알림이 뜰 때마다
+    // 헤드업이 되고, Android 9 보드에서 그 헤드업이 사라지지 않아 상단바가 펼쳐진 채 남았다. 채널 중요도는 만든 뒤
+    // 올릴 수 없어 새 ID 를 쓰고 옛 채널은 지운다. 프리셋은 startServer 에서 적용되므로 그 뒤에 부른다.
+    private fun waldUseQuietChannelIfPasswordOnly() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (FFI.getOption("approve-mode") != "password") return
+        val channelId = "WaldlustQuiet"
+        val channel = NotificationChannel(
+            channelId,
+            "Waldlust 원격지원 서비스", NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Waldlust 원격지원 서비스 채널"
+        }
+        channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        notificationManager.createNotificationChannel(channel)
+        notificationManager.deleteNotificationChannel(notificationChannel)
+        notificationChannel = channelId
+        notificationBuilder.setChannelId(channelId)
+    }
+
     @SuppressLint("UnspecifiedImmutableFlag")
     private fun createForegroundNotification() {
         val intent = Intent(this, MainActivity::class.java).apply {
@@ -818,7 +878,29 @@ class MainService : Service() {
             .setColor(ContextCompat.getColor(this, R.color.primary))
             .setWhen(System.currentTimeMillis())
             .build()
-        startForeground(DEFAULT_NOTIFY_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            waldStartForegroundTyped(notification)
+        } else {
+            startForeground(DEFAULT_NOTIFY_ID, notification)
+        }
+    }
+
+    // Waldlust(DSK-02): targetSdk 34 — Android 14+ 는 유형을 지정한다. 동의 전(부팅·대기)은 specialUse, 동의 뒤에는 mediaProjection 을 더한다.
+    // 동의 없이 mediaProjection 으로 시작하면 SecurityException 이라 매니페스트 유형 전부(옛 호출)로는 띄울 수 없다.
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun waldStartForegroundTyped(notification: Notification) {
+        val specialUse = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (waldProjectionFgs) {
+            try {
+                startForeground(DEFAULT_NOTIFY_ID, notification,
+                    specialUse or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                return
+            } catch (e: SecurityException) {
+                Log.e(logTag, "mediaProjection foreground type refused: $e")
+                waldProjectionFgs = false
+            }
+        }
+        startForeground(DEFAULT_NOTIFY_ID, notification, specialUse)
     }
 
     private fun loginRequestNotification(
@@ -831,10 +913,12 @@ class MainService : Service() {
         // 비밀번호로만 받는 기기(approve-mode=password — 수신 전용)는 기기에서 수락할 수 없고 제어측이 비밀번호를 넣는 동안의
         // 요청이라 소리 없이 문구만, 기기에서 수락하는 기기는 지금처럼 알린다. 인증되면 '연결됨'으로, 그만두면 stop_capture 에서 되돌린다.
         // Waldlust(DSK-07): 접속한 쪽 이름(username)은 알림에 넣지 않는다(부록 A-31).
+        // Waldlust(DSK-02 — 부록 A-83): 접속한 쪽 ID 도 넣지 않는다. Android 15 는 숫자만 있는 알림 문구를 인증번호로 보고
+        // 화면 공유 중 이 앱 화면을 통째로 가린다(화면 공유 보호 — 화면 공유가 끝날 때까지 원격 화면에서 이 앱만 검게 나옴).
         if (FFI.getOption("approve-mode") == "password") {
-            updateForegroundNotification(translate("Incoming connection"), "$type:$peerId", false)
+            updateForegroundNotification(translate("Incoming connection"), type, false)
         } else {
-            updateForegroundNotification(translate("Do you accept?"), "$type:$peerId", true)
+            updateForegroundNotification(translate("Do you accept?"), type, true)
         }
     }
 
@@ -847,7 +931,11 @@ class MainService : Service() {
         cancelNotification(clientID)
         // Waldlust(DSK-02 — 부록 A-52): 연결 알림을 따로 띄우지 않고 서비스 알림 문구를 바꾼다(상단바 아이콘 하나).
         // Waldlust(DSK-07): 접속한 쪽 이름(username)은 알림에 넣지 않는다(부록 A-31).
-        updateForegroundNotification("$type ${translate("Established")}", peerId, true)
+        // Waldlust(DSK-02 — 부록 A-78): 비밀번호로만 받는 기기(approve-mode=password — 수신 전용)는 소리·헤드업 없이
+        // 문구만 바꾼다. 늘 떠 있는 서비스 알림의 헤드업이 Android 9 보드에서 사라지지 않고 상단바를 펼쳐 둔 채 남았다.
+        val alert = FFI.getOption("approve-mode") != "password"
+        // Waldlust(DSK-02 — 부록 A-83): 접속한 쪽 ID 는 넣지 않는다(loginRequestNotification 참고) — 본문은 기본 문구.
+        updateForegroundNotification("$type ${translate("Established")}", null, alert)
     }
 
     private fun voiceCallRequestNotification(
@@ -861,7 +949,8 @@ class MainService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setContentTitle(translate("Do you accept?"))
             // Waldlust(DSK-07): 접속한 쪽 이름(username)은 알림에 넣지 않는다(부록 A-31).
-            .setContentText("$type:$peerId")
+            // Waldlust(DSK-02 — 부록 A-83): ID 도 넣지 않는다(loginRequestNotification 참고).
+            .setContentText(type)
             .build()
         notificationManager.notify(getClientNotifyID(clientID), notification)
     }

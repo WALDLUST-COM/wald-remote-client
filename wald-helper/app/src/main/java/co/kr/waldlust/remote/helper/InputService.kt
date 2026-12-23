@@ -121,8 +121,46 @@ class InputService : AccessibilityService() {
 
     private var fakeEditTextForTextStateCalculation: EditText? = null
 
+    // Android 13 미만: 마지막으로 입력 포커스를 받은 편집 칸(TYPE_VIEW_FOCUSED 이벤트의 source). findFocus(FOCUS_INPUT) 가
+    // 아무것도 못 줄 때만 쓴다 — SUNMI T2 mini(7.1.1)는 findFocus 를 앱의 Binder 스레드에서 처리해 Chrome·WebView 가
+    // "UserData must only be used on a single thread" 로 거부한다(2026-12-11, 원격 키보드 글자 안 들어감).
+    private var focusedEditableFromEvent: AccessibilityNodeInfo? = null
+
     private var lastX = 0
     private var lastY = 0
+
+    /**
+     * 뒤로(BACK_UP)·홈(휠 버튼 짧게)·최근 앱(휠 버튼 길게)을 접근성 전역 동작으로 한다. performGlobalAction 은 API 16 이라
+     * 제스처(dispatchGesture — API 24)가 없는 Android 5.x·6.0 에서도 된다 — 그래서 [InputBridgeService.pointer] 가 7.0 미만에서는
+     * 터치를 버리고 이것만 부른다(2026-11-17 크라이저 U4X+CM, Android 5.1.1). 7.0 이상은 [onMouseInput] 이 부른다.
+     * @return 이 세 마스크 중 하나였으면 true
+     */
+    fun onGlobalButton(mask: Int): Boolean {
+        when (mask) {
+            BACK_UP -> performGlobalAction(GLOBAL_ACTION_BACK)
+            // long WHEEL_BUTTON_DOWN -> GLOBAL_ACTION_RECENTS
+            WHEEL_BUTTON_DOWN -> {
+                timer.purge()
+                recentActionTask = object : TimerTask() {
+                    override fun run() {
+                        performGlobalAction(GLOBAL_ACTION_RECENTS)
+                        recentActionTask = null
+                    }
+                }
+                timer.schedule(recentActionTask, LONG_TAP_DELAY)
+            }
+            // wheel button up
+            WHEEL_BUTTON_UP -> {
+                if (recentActionTask != null) {
+                    recentActionTask!!.cancel()
+                    recentActionTask = null
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
 
     @RequiresApi(Build.VERSION_CODES.N)
     fun onMouseInput(mask: Int, _x: Int, _y: Int) {
@@ -180,31 +218,11 @@ class InputService : AccessibilityService() {
             return
         }
 
-        if (mask == BACK_UP) {
-            performGlobalAction(GLOBAL_ACTION_BACK)
+        if (mask == BACK_UP || mask == WHEEL_BUTTON_UP) {
+            onGlobalButton(mask)
             return
         }
-
-        // long WHEEL_BUTTON_DOWN -> GLOBAL_ACTION_RECENTS
-        if (mask == WHEEL_BUTTON_DOWN) {
-            timer.purge()
-            recentActionTask = object : TimerTask() {
-                override fun run() {
-                    performGlobalAction(GLOBAL_ACTION_RECENTS)
-                    recentActionTask = null
-                }
-            }
-            timer.schedule(recentActionTask, LONG_TAP_DELAY)
-        }
-
-        // wheel button up
-        if (mask == WHEEL_BUTTON_UP) {
-            if (recentActionTask != null) {
-                recentActionTask!!.cancel()
-                performGlobalAction(GLOBAL_ACTION_HOME)
-            }
-            return
-        }
+        if (mask == WHEEL_BUTTON_DOWN) onGlobalButton(mask)
 
         if (mask == WHEEL_DOWN) {
             if (mouseY < WHEEL_STEP) {
@@ -429,9 +447,10 @@ class InputService : AccessibilityService() {
 
     // 원본 onKeyEvent(data: ByteArray) 의 뒷부분. 앞부분(protobuf 풀기·글자 만들기·KeyEventConverter·볼륨·전원)은 원격 앱이 한다.
     // ke: API 33 미만이거나 글자가 없을 때의 android KeyEvent(원본과 같은 조건), textToCommit: 넣을 글자, press: 원본 keyEvent.getPress().
-    @RequiresApi(Build.VERSION_CODES.N)
+    // minSdk(22)에서 된다 — 7.0 이상 표시(@RequiresApi N)를 뗐다. 13+ 입력기 경로는 아래에서 SDK_INT 로 가른다.
     fun onBridgeKey(ke: KeyEventAndroid?, textToCommit: String?, press: Boolean) {
-        Log.d(logTag, "onBridgeKey keyCode:${ke?.keyCode} action:${ke?.action} textLen:${textToCommit?.length} press:$press")
+        // 키코드는 남기지 않는다 — 비밀번호를 로그로 알아낼 수 있다.
+        Log.d(logTag, "onBridgeKey action:${ke?.action} textLen:${textToCommit?.length} press:$press")
 
         if (Build.VERSION.SDK_INT >= 33) {
             getInputMethod()?.let { inputMethod ->
@@ -553,6 +572,17 @@ class InputService : AccessibilityService() {
             insertAccessibilityNode(linkedList, childFromFocusAccessibilityInput)
         }
 
+        if (focusInput == null) {
+            focusedEditableFromEvent?.let { node ->
+                // 이벤트 뒤에 포커스가 옮겨 갔을 수 있다 — 지금도 포커스를 가진 편집 칸일 때만 쓴다.
+                val usable = node.refresh() && node.isFocused() && node.isEditable()
+                Log.d(logTag, "focusedEditableFromEvent usable:$usable")
+                if (usable) {
+                    insertAccessibilityNode(linkedList, node)
+                }
+            }
+        }
+
         if (rootInActiveWindow != null) {
             insertAccessibilityNode(linkedList, rootInActiveWindow)
         }
@@ -599,8 +629,13 @@ class InputService : AccessibilityService() {
                 val newText = textToCommit
                 this.fakeEditTextForTextStateCalculation?.setText(newText)
                 success = updateTextForAccessibilityNode(node)
-            } else if (text != null) {
-                this.fakeEditTextForTextStateCalculation?.setText(text)
+            } else {
+                // Waldlust(DSK-02): 빈 칸은 글자가 null 로 오거나(Flutter 앱) 안내 문구로 온다. null 을 건너뛰면 빈 칸의
+                // 첫 글자(그 키를 떼기 전에 친 글자 모두)가 사라진다 — 둘 다 빈 글자로 본다.
+                val current = if (text == null || isShowingHint) "" else text
+                textSelectionStart = textSelectionStart.coerceIn(0, current.length)
+                textSelectionEnd = textSelectionEnd.coerceIn(0, current.length)
+                this.fakeEditTextForTextStateCalculation?.setText(current)
                 this.fakeEditTextForTextStateCalculation?.setSelection(
                     textSelectionStart,
                     textSelectionEnd
@@ -683,6 +718,15 @@ class InputService : AccessibilityService() {
 
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            // Android 13 미만 키 입력용(focusedEditableFromEvent). 편집 칸이 아니면 앞의 것을 그대로 둔다 — 쓸 때 isFocused 로 거른다.
+            event.source?.let { source ->
+                if (source.isEditable()) {
+                    focusedEditableFromEvent = source
+                }
+            }
+            return
+        }
         // 화면공유 동의 팝업 자동 승인.
         if (!autoAcceptProjection) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -761,6 +805,10 @@ class InputService : AccessibilityService() {
         // 화면공유 팝업을 감지하려면 창 변경 이벤트를 받아야 한다(기본 serviceInfo 는 eventTypes=0 이라 onAccessibilityEvent 가 호출되지 않음).
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        // Android 13 미만은 키를 접근성(ACTION_SET_TEXT)으로 넣는다 — findFocus 가 안 될 때 쓸 포커스 칸을 이벤트로 기억한다.
+        if (Build.VERSION.SDK_INT < 33) {
+            info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_VIEW_FOCUSED
+        }
         // Android 7 은 feedbackType 이 0 인 서비스에 이벤트를 보내지 않는다(T2 mini 에서 확인).
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         setServiceInfo(info)

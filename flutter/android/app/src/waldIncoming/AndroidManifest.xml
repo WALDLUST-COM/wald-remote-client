@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    package="com.carriez.flutter_hbb">
+    <!-- Waldlust(DSK-02 — 부록 A-83): 수신 전용(WALDLUST_VARIANT=incoming) 빌드만 build.gradle 이 debug·profile·release
+         매니페스트로 쓴다. 원격 앱의 접근성 서비스(InputService) 선언을 뺀다 — 파일 앱·브라우저로 받은 APK 가 접근성을
+         선언하면 Play 프로텍트 '사기 방지 강화'가 우회 없이 설치를 막는다. 입력·화면 공유 자동 승인은 도우미가 맡는다(결정 D41).
+         debug·profile 매니페스트의 INTERNET 은 main 에도 있다. -->
+    <application>
+        <service android:name="com.carriez.flutter_hbb.InputService" tools:node="remove" />
+    </application>
+</manifest>
