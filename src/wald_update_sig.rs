@@ -1,9 +1,8 @@
-//! Waldlust: 앱 안 업데이트 서명 확인(명세 P0-02 — 보안 재점검 2026-11-13 H2).
+//! Waldlust: 앱 안 업데이트 게시 키 서명 확인(명세 DSK-01).
 //!
-//! 어드민 `/api/app/latest` 가 주는 SHA-256 만 믿으면, 어드민 서버를 장악한 사람이 설치 파일과 해시를 함께 바꿔
-//! 현장 Windows(SYSTEM 이 UAC 없이 설치한다)에 코드를 깔 수 있다. 그래서 게시 PC 가 서버 밖에 둔 개인키로
-//! "어느 빌드의 무슨 파일인가"를 서명하고(어드민 `scripts/publish-installer.sh`), 앱은 여기 넣은 공개키로 확인한다.
-//! 서버는 서명을 전달만 한다(`updateSig`) — 개인키가 없어 서명을 만들 수 없다.
+//! 게시할 때 "어느 빌드의 무슨 파일인가"를 게시 키로 서명하고(어드민 `scripts/publish-installer.sh`), 어드민은 그 서명을
+//! `/api/app/latest` 의 `updateSig` 로 전달만 한다. 앱은 여기 넣은 공개키로 확인해, 맞을 때만 앱 안에서 받아 설치한다.
+//! 빌드에는 비밀이 필요 없다.
 //!
 //! 서명 문서(UTF-8, 줄 끝 `\n`, 마지막 줄에도 `\n`)는 게시 스크립트와 글자 하나까지 같아야 한다:
 //! ```text
@@ -22,9 +21,8 @@
 use hbb_common::{base64, sodiumoxide::crypto::sign};
 
 /// 게시 키의 공개키(Ed25519 32바이트, 표준 base64). 앞 = 주 키, 뒤 = 예비 키.
-/// 개인키는 게시 PC(Mac)의 `~/wald-build/keys/update-signing-ed25519.pem`·`…-spare.pem` 에만 둔다(저장소·서버에 두지 않는다).
-/// 주 키를 잃거나 유출되면 예비 키로 서명해 게시하고, 다음 빌드에서 이 목록을 새 주 키·새 예비 키로 바꾼다
-/// (유출이면 옛 주 키를 뺀다). 이미 깔린 앱은 이 목록에 든 키만 믿는다.
+/// 이미 깔린 앱은 제 빌드에 든 키만 믿는다. 키를 바꿀 때는 이 목록에 있는 키로 서명해 새 목록이 든 빌드를 먼저 게시한다.
+/// 게시 스크립트가 이 목록을 읽어 서명한 키와 대조하므로, 모양(한 줄에 키 하나)을 바꾸면 그쪽도 고친다.
 pub(crate) const UPDATE_SIGN_KEYS: &[&str] = &[
     "CY+ogYnPPWh2NJEeZc8Yc1/gv5TmkR0Al+RUF/iu2/0=",
     "1m9eD6yuLvOAKgxgcxsKKPlMbiFlzApGUqWJUhfdCG8=",
@@ -49,7 +47,11 @@ pub(crate) fn payload(
 
 /// 이 빌드의 서명 문서 — 어드민 카탈로그의 match 와 같은 값(arch 는 32비트 Windows 만 `x86`).
 pub(crate) fn payload_for_this_build(version: &str, sha256: &str, size: u64) -> String {
-    let arch = if std::env::consts::ARCH == "x86" { "x86" } else { "" };
+    let arch = if std::env::consts::ARCH == "x86" {
+        "x86"
+    } else {
+        ""
+    };
     payload(
         std::env::consts::OS,
         crate::wald_variant::name(),
@@ -72,7 +74,9 @@ pub(crate) fn verify(sig_b64: &str, doc: &[u8], keys: &[&str]) -> bool {
     };
     keys.iter().any(|k| {
         #[allow(deprecated)]
-        let pk = base64::decode(k).ok().and_then(|b| sign::PublicKey::from_slice(&b));
+        let pk = base64::decode(k)
+            .ok()
+            .and_then(|b| sign::PublicKey::from_slice(&b));
         pk.map_or(false, |pk| sign::verify_detached(&sig, doc, &pk))
     })
 }
