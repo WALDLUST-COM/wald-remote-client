@@ -312,7 +312,10 @@ class _FileTransferPreviewState extends State<_FileTransferPreview> {
 
     // 작업 이름은 실제처럼 원본 전체 경로다(목록에는 마지막 이름만 보여야 한다).
     JobProgress job(int id, JobState state, String name, int total, int done,
-            {bool toLocal = true, String err = '', String to = ''}) =>
+            {bool toLocal = true,
+            String err = '',
+            String to = '',
+            int minutesAgo = 0}) =>
         JobProgress()
           ..id = id
           ..type = JobType.transfer
@@ -324,7 +327,8 @@ class _FileTransferPreviewState extends State<_FileTransferPreview> {
           ..finishedSize = done
           ..speed = state == JobState.inProgress ? 1536000 : 0
           ..isRemoteToLocal = toLocal
-          ..err = err;
+          ..err = err
+          ..time = DateTime.now().subtract(Duration(minutes: minutesAgo));
     // 받기가 끝난 파일([파일 열기]·[폴더 열기] 확인용)은 임시 폴더에 실제로 만든다.
     final inbox = Directory('${Directory.systemTemp.path}/wald-preview 받은 파일')
       ..createSync(recursive: true);
@@ -338,13 +342,16 @@ class _FileTransferPreviewState extends State<_FileTransferPreview> {
           10485760),
       job(3, JobState.done, '/Users/wald/Documents/메뉴판_2026.pdf', 2345678,
           2345678,
-          toLocal: false),
+          toLocal: false, minutesAgo: 2),
       job(4, JobState.error, r'C:\Users\POS\Desktop\설정.ini', 2048, 0,
-          err: 'Permission denied'),
+          err: 'Permission denied', minutesAgo: 9),
       job(5, JobState.done, r'C:\Users\POS\Desktop\받은 메모.txt', 4096, 4096,
-          to: memo.path),
+          to: memo.path, minutesAgo: 14),
       job(6, JobState.done, r'C:\Users\POS\Downloads\설치.exe', 1048576, 1048576,
-          to: exe.path),
+          to: exe.path, minutesAgo: 31),
+      job(7, JobState.done, r'C:\Users\POS\Desktop\매장 영상.mp4', 104857600,
+          31457280,
+          err: 'cancel', minutesAgo: 47),
     ]);
   }
 

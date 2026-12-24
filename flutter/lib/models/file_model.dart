@@ -1611,7 +1611,15 @@ enum JobType { none, transfer, deleteFile, deleteDir }
 
 class JobProgress {
   JobType type = JobType.none;
-  JobState state = JobState.none;
+  JobState _state = JobState.none;
+  JobState get state => _state;
+  // Waldlust(DSK-07): 전송 내역에 적는 시각 — 상태가 마지막으로 바뀐 때(끝난 항목이면 끝난 시각).
+  DateTime time = DateTime.now();
+  set state(JobState value) {
+    if (value != _state) time = DateTime.now();
+    _state = value;
+  }
+
   var recvJobRes = false;
   var id = 0;
   var fileNum = 0;

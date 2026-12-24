@@ -44,8 +44,14 @@ JobProgress? waldCurrentJob(List<JobProgress> jobs) {
   return jobs.isEmpty ? null : jobs.last;
 }
 
-bool _pending(JobProgress job) =>
+/// 아직 끝나지 않은 작업(대기·진행 중·멈춤).
+bool waldJobPending(JobProgress job) =>
     job.state != JobState.done && job.state != JobState.error;
+
+/// 끝난 작업(완료·취소·실패)을 최근에 끝난 것부터.
+List<JobProgress> waldEndedJobs(List<JobProgress> jobs) =>
+    jobs.where((e) => !waldJobPending(e)).toList()
+      ..sort((a, b) => b.time.compareTo(a.time));
 
 /// 28px 회색 아이콘 버튼. 누를 수 없으면 흐리게 보인다.
 class WaldFileToolButton extends StatelessWidget {
@@ -134,37 +140,33 @@ class WaldSendButton extends StatelessWidget {
   }
 }
 
-/// 창 아래의 전송 줄. 지금 하는 작업 하나와 남은 개수를 보이고, 누르면 전체 목록을 펼친다.
+/// 창 아래의 전송 줄. 지금 하는 작업 하나와 남은 개수를 보이고, 누르면 전송 내역([WaldTransferPanel])을 연다.
+/// 내역을 언제든 열 수 있게 전송이 없을 때도 보인다.
 class WaldTransferBar extends StatelessWidget {
   final List<JobProgress> jobs;
-  final bool expanded;
   final Widget Function(JobProgress) iconOf;
   final String Function(JobProgress) nameOf;
   final Color Function(JobProgress) colorOf;
   final Widget Function(JobProgress) actionsOf;
   final void Function(JobProgress) onResume;
   final void Function(JobProgress) onCancel;
-  final VoidCallback onToggle;
-  final VoidCallback onClear;
+  final VoidCallback onOpenHistory;
 
   const WaldTransferBar(
       {super.key,
       required this.jobs,
-      required this.expanded,
       required this.iconOf,
       required this.nameOf,
       required this.colorOf,
       required this.actionsOf,
       required this.onResume,
       required this.onCancel,
-      required this.onToggle,
-      required this.onClear});
+      required this.onOpenHistory});
 
   @override
   Widget build(BuildContext context) {
     final job = waldCurrentJob(jobs);
-    if (job == null) return const SizedBox.shrink();
-    final pending = jobs.where(_pending).length;
+    final pending = jobs.where(waldJobPending).length;
     final failed = jobs.where((e) => e.state == JobState.error).length;
     final done = jobs.length - pending - failed;
     // 한 건뿐이면 그 상태를, 여러 건이 끝났으면 개수를 적는다.
@@ -184,7 +186,7 @@ class WaldTransferBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(9)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onToggle,
+        onTap: onOpenHistory,
         hoverColor: WaldPalette.neutral50,
         splashColor: Colors.transparent,
         child: Container(
@@ -192,82 +194,97 @@ class WaldTransferBar extends StatelessWidget {
           padding: const EdgeInsets.only(left: 12, right: 6),
           child: LayoutBuilder(
               builder: (context, constraints) => Row(children: [
-                    IconTheme.merge(
-                        data: const IconThemeData(size: WaldSize.iconSm),
-                        child: iconOf(job)),
-                    const SizedBox(width: 8),
-                    // 이름은 제 너비만 쓰고 남는 자리는 진행 막대가 쓴다.
-                    ConstrainedBox(
-                      constraints:
-                          BoxConstraints(maxWidth: constraints.maxWidth * 0.35),
-                      child: Tooltip(
-                        message: job.jobName,
-                        waitDuration: const Duration(milliseconds: 500),
-                        child: Text(nameOf(job),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w500)),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    if (job.type == JobType.transfer &&
-                        job.state == JobState.inProgress)
+                    if (job == null)
                       Expanded(
-                        child: Row(children: [
-                          Expanded(
-                            child: LinearPercentIndicator(
-                              padding: EdgeInsets.zero,
-                              barRadius: const Radius.circular(3),
-                              lineHeight: 5,
-                              percent: job.percent.clamp(0.0, 1.0),
-                              progressColor: WaldPalette.neutral900,
-                              backgroundColor: WaldPalette.neutral200,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                              '${job.percentText} · ${readableFileSize(job.speed)}/s',
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  fontFeatures: [
-                                    FontFeature.tabularFigures()
-                                  ])),
-                        ]),
-                      )
-                    else
-                      Expanded(
-                        child: Text(job.getStatus(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style:
-                                TextStyle(fontSize: 12, color: colorOf(job))),
-                      ),
-                    if (summary.isNotEmpty) ...[
-                      const SizedBox(width: 10),
-                      Text(summary, style: grey),
+                          child: Text(translate('No transfers in progress'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: grey))
+                    else ...[
+                      ..._current(job, constraints.maxWidth * 0.35),
+                      if (summary.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Text(summary, style: grey),
+                      ],
+                      const SizedBox(width: 8),
+                      if (jobs.length == 1) actionsOf(job),
+                      if (job.state == JobState.paused)
+                        _button(
+                            Icons.play_arrow, 'Resume', () => onResume(job)),
+                      if (waldJobPending(job))
+                        _button(Icons.close, 'Cancel', () => onCancel(job)),
                     ],
-                    const SizedBox(width: 8),
-                    if (jobs.length == 1) actionsOf(job),
-                    if (job.state == JobState.paused)
-                      _button(Icons.play_arrow, 'Resume', () => onResume(job)),
-                    Tooltip(
-                      message: translate(
-                          expanded ? 'wald-ft-collapse' : 'wald-ft-expand'),
-                      child: waldIconBox(
-                          waldIcon(
-                              expanded ? Icons.expand_more : Icons.expand_less),
-                          box: 28,
+                    const SizedBox(width: 6),
+                    TextButton.icon(
+                      onPressed: onOpenHistory,
+                      style: TextButton.styleFrom(
+                        foregroundColor: WaldPalette.neutral900,
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        textStyle: TextStyle(
+                            fontFamily: waldFontFamily,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500),
+                      ),
+                      icon: const Icon(LucideIcons.history300,
                           size: WaldSize.iconSm),
+                      label: Text(translate('wald-ft-history'),
+                          strutStyle: waldButtonStrut(13)),
                     ),
-                    pending > 0
-                        ? _button(Icons.close, 'Cancel', () => onCancel(job))
-                        : _button(Icons.close, 'Clear', onClear),
                   ])),
         ),
       ),
     );
   }
+
+  /// 작업 하나 — 아이콘, 이름, 진행 막대(끝났으면 결과).
+  List<Widget> _current(JobProgress job, double maxNameWidth) => [
+        IconTheme.merge(
+            data: const IconThemeData(size: WaldSize.iconSm),
+            child: iconOf(job)),
+        const SizedBox(width: 8),
+        // 이름은 제 너비만 쓰고 남는 자리는 진행 막대가 쓴다.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxNameWidth),
+          child: Tooltip(
+            message: job.jobName,
+            waitDuration: const Duration(milliseconds: 500),
+            child: Text(nameOf(job),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (job.type == JobType.transfer && job.state == JobState.inProgress)
+          Expanded(
+            child: Row(children: [
+              Expanded(
+                child: LinearPercentIndicator(
+                  padding: EdgeInsets.zero,
+                  barRadius: const Radius.circular(3),
+                  lineHeight: 5,
+                  percent: job.percent.clamp(0.0, 1.0),
+                  progressColor: WaldPalette.neutral900,
+                  backgroundColor: WaldPalette.neutral200,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text('${job.percentText} · ${readableFileSize(job.speed)}/s',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontFeatures: [FontFeature.tabularFigures()])),
+            ]),
+          )
+        else
+          Expanded(
+            child: Text(waldJobStatus(job),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: colorOf(job))),
+          ),
+      ];
 
   Widget _button(IconData icon, String tooltip, VoidCallback onPressed) =>
       Tooltip(
@@ -278,4 +295,116 @@ class WaldTransferBar extends StatelessWidget {
           child: waldIconBox(waldIcon(icon), box: 28, size: WaldSize.iconSm),
         ),
       );
+}
+
+/// 결과 글. 취소한 전송은 다 옮긴 것처럼 개수·크기가 붙지 않게 '취소'만, 실패는 이유를 적는다.
+String waldJobStatus(JobProgress job) {
+  if (job.state == JobState.done && job.err == 'cancel') return job.display();
+  if (job.state == JobState.error && job.err.isNotEmpty) {
+    return '${job.display()}: ${translate(job.err)}';
+  }
+  if (job.state == JobState.paused) {
+    return '${translate('Paused')}, ${job.getStatus()}';
+  }
+  return job.getStatus();
+}
+
+/// 전송 내역 — 진행 중인 전송은 시작한 차례대로, 끝난 전송은 최근 것부터 보인다. 창을 닫을 때까지 남는다.
+class WaldTransferPanel extends StatelessWidget {
+  static const width = 320.0;
+
+  final List<JobProgress> jobs;
+  final Widget Function(JobProgress) itemOf;
+  final VoidCallback onClear;
+  final VoidCallback onClose;
+
+  const WaldTransferPanel(
+      {super.key,
+      required this.jobs,
+      required this.itemOf,
+      required this.onClear,
+      required this.onClose});
+
+  @override
+  Widget build(BuildContext context) {
+    final active = jobs.where(waldJobPending).toList();
+    final ended = waldEndedJobs(jobs);
+    // 묶음 제목(문자열)과 작업을 한 목록으로 늘어놓는다.
+    final rows = <Object>[
+      if (active.isNotEmpty) ...[
+        '${translate('wald-ft-active')} ${active.length}',
+        ...active
+      ],
+      if (ended.isNotEmpty) ...[
+        '${translate('wald-ft-ended')} ${ended.length}',
+        ...ended
+      ],
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(children: [
+          Container(
+            decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(7),
+                color: WaldPalette.neutral100),
+            child: waldIconBox(LucideIcons.history300,
+                box: 28, size: WaldSize.iconSm, color: WaldPalette.neutral900),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(translate('wald-ft-history'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: WaldPalette.neutral900)),
+          ),
+          WaldFileToolButton(
+              tooltip: 'wald-ft-clear',
+              icon: waldIcon(Icons.delete_outline),
+              onPressed: ended.isEmpty ? null : onClear),
+          const SizedBox(width: 4),
+          WaldFileToolButton(
+              tooltip: 'Close',
+              icon: waldIcon(Icons.close),
+              onPressed: onClose),
+        ]),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Container(
+            decoration: waldCardDecoration(),
+            clipBehavior: Clip.antiAlias,
+            child: rows.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(translate('wald-ft-empty'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 13, color: WaldPalette.neutral500)),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    itemCount: rows.length,
+                    itemBuilder: (context, index) {
+                      final row = rows[index];
+                      return row is JobProgress
+                          ? itemOf(row)
+                          : Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                              child: Text('$row',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: WaldPalette.neutral500)),
+                            );
+                    }),
+          ),
+        ),
+      ],
+    );
+  }
 }

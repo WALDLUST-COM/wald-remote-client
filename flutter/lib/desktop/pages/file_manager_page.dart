@@ -63,6 +63,11 @@ const double _kWaldSizeColWidth = 76;
 // 창 가장자리·두 목록 사이의 여백.
 const double _kWaldPanelMargin = 16;
 const double _kWaldPanelGap = 12;
+// 전송 내역을 오른쪽에 둘 수 있는 창 너비. 더 좁으면 목록 아래에 [_kWaldHistoryHeight] 높이로 둔다.
+const double _kWaldHistorySideMin = 1000;
+const double _kWaldHistoryHeight = 240;
+// 전송 내역을 열어 두었는지('Y'). 다음에 여는 창도 따른다.
+const String _kWaldHistoryOption = 'wald-ft-history';
 
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
@@ -99,8 +104,9 @@ class _FileManagerPageState extends State<FileManagerPage>
   final _dropMaskVisible = false.obs; // TODO impl drop mask
   final _overlayKeyState = OverlayKeyState();
   final _uniqueKey = UniqueKey();
-  // Waldlust(DSK-07): 아래 전송 줄을 눌러 전체 목록을 펼쳤는지.
-  final _jobsExpanded = false.obs;
+  // Waldlust(DSK-07): 전송 내역을 열어 두었는지.
+  final _historyOpen =
+      (bind.mainGetLocalOption(key: _kWaldHistoryOption) == 'Y').obs;
   // Waldlust(DSK-07): 내 파일 목록에 놓은 경로로 옮길 때 쓴다(부록 A-37).
   final _localViewKey = GlobalKey<_FileManagerViewState>();
 
@@ -184,29 +190,50 @@ class _FileManagerPageState extends State<FileManagerPage>
     super.build(context);
     return Overlay(key: _overlayKeyState.key, initialEntries: [
       OverlayEntry(builder: (_) {
+        final lists = Row(
+          children: [
+            if (!isWeb)
+              Expanded(
+                  child: dropArea(FileManagerView(
+                      model.localController, _ffi, _mouseFocusScope,
+                      peerId: widget.id, key: _localViewKey))),
+            Expanded(
+                child: dropArea(FileManagerView(
+                    model.remoteController, _ffi, _mouseFocusScope,
+                    peerId: widget.id))),
+          ],
+        );
         return willPopScope(Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          // Waldlust(DSK-07): 목록 두 개가 창을 반씩 쓰고, 전송 상태는 아래 한 줄로 전송이 있을 때만 보인다.
-          body: Column(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    if (!isWeb)
-                      Expanded(
-                          child: dropArea(FileManagerView(
-                              model.localController, _ffi, _mouseFocusScope,
-                              peerId: widget.id, key: _localViewKey))),
+          // Waldlust(DSK-07): 목록 두 개가 창을 반씩 쓰고, 전송 상태는 아래 한 줄로 보인다.
+          // 전송 내역을 열면 그 줄 대신 오른쪽(좁은 창은 아래)에 전체 목록이 나온다.
+          body: LayoutBuilder(builder: (context, constraints) {
+            final canSide = constraints.maxWidth >= _kWaldHistorySideMin;
+            return Obx(() {
+              final open = _historyOpen.value;
+              final side = open && canSide;
+              final media = MediaQuery.of(context);
+              final taken =
+                  side ? WaldTransferPanel.width + _kWaldPanelMargin : 0.0;
+              return Row(children: [
+                Expanded(
+                  child: Column(children: [
                     Expanded(
-                        child: dropArea(FileManagerView(
-                            model.remoteController, _ffi, _mouseFocusScope,
-                            peerId: widget.id))),
-                  ],
+                      // 목록의 칸 너비는 창 너비로 정한다(_handleColumnPorportions). 내역이 쓰는 너비를 빼 준다.
+                      child: MediaQuery(
+                        data: media.copyWith(
+                            size: Size(
+                                media.size.width - taken, media.size.height)),
+                        child: lists,
+                      ),
+                    ),
+                    if (!side) statusList(history: open),
+                  ]),
                 ),
-              ),
-              statusList(),
-            ],
-          ),
+                if (side) statusList(history: true, side: true),
+              ]);
+            });
+          }),
         ));
       })
     ]);
@@ -225,17 +252,30 @@ class _FileManagerPageState extends State<FileManagerPage>
         child: fileView);
   }
 
-  Widget generateCard(Widget child) {
-    return Container(
-      // Waldlust(DSK-07, 부록 A-36): 어드민 카드(흰 바탕·n200 테두리·둥글기 12). 전에는 n100·둥글기 15.
-      decoration: waldCardDecoration(),
-      child: child,
-    );
+  // Waldlust(DSK-07): 전송 내역을 열고 닫는다.
+  void _setHistoryOpen(bool open) {
+    _historyOpen.value = open;
+    bind.mainSetLocalOption(key: _kWaldHistoryOption, value: open ? 'Y' : '');
+  }
+
+  // Waldlust(DSK-07): 하던 전송은 멈추고 '취소'로 내역에 남긴다. 끝난 항목은 내역에서 지운다(파일은 그대로다).
+  void _waldCloseJob(JobProgress job) {
+    if (job.type == JobType.transfer && waldJobPending(job)) {
+      job
+        ..err = 'cancel'
+        ..recvJobRes = true
+        ..state = JobState.done;
+      jobController.jobTable.refresh();
+    } else {
+      jobController.jobTable.remove(job);
+    }
+    jobController.cancelJob(job.id);
   }
 
   /// transfer status list
   /// watch transfer status
-  Widget statusList() {
+  // Waldlust(DSK-07): [history]가 참이면 전송 내역([side]면 오른쪽, 아니면 아래), 거짓이면 아래 한 줄.
+  Widget statusList({required bool history, bool side = false}) {
     // Waldlust(DSK-07, 부록 A-36): 상태색 — 오류 빨강·일시정지 주황·완료 초록(취소·건너뜀은 회색),
     // 그 밖은 아이콘 검정·글자 회색. 판정은 JobProgress.display() 와 같다.
     Color stateColor(JobProgress job, {bool text = false}) {
@@ -276,162 +316,145 @@ class _FileManagerPageState extends State<FileManagerPage>
       return parts.isEmpty ? job.jobName : parts.last;
     }
 
-    statusListView(List<JobProgress> jobs) => ListView.builder(
-          controller: ScrollController(),
-          shrinkWrap: true,
-          itemBuilder: (BuildContext context, int index) {
-            final item = jobs[index];
-            final status = item.getStatus();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: generateCard(
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        getIcon(item)
-                            .marginSymmetric(horizontal: 12, vertical: 8),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Tooltip(
-                                waitDuration: Duration(milliseconds: 500),
-                                message: item.jobName,
-                                child: ExtendedText(
-                                  displayName(item),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w500),
-                                  overflowWidget: TextOverflowWidget(
-                                      child: Text("..."),
-                                      position: TextOverflowPosition.start),
-                                ),
-                              ),
-                              Tooltip(
-                                waitDuration: Duration(milliseconds: 500),
-                                message: status,
-                                child: Text(status,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: stateColor(item, text: true),
-                                    )).marginOnly(top: 6),
-                              ),
-                              // Waldlust(DSK-07, 부록 A-36): 30px 막대 가운데 % → 얇은 막대 + 오른쪽 %.
-                              Offstage(
-                                offstage: item.type != JobType.transfer ||
-                                    item.state != JobState.inProgress,
-                                child: LinearPercentIndicator(
-                                  animateFromLastPercent: true,
-                                  padding: EdgeInsets.zero,
-                                  trailing: SizedBox(
-                                    width: 44,
-                                    child: Text(
-                                      item.percentText,
-                                      textAlign: TextAlign.right,
-                                      style: const TextStyle(
-                                        fontSize: WaldSize.smallFont,
-                                        color: WaldPalette.neutral600,
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures()
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  barRadius: Radius.circular(3),
-                                  percent: item.percent,
-                                  progressColor: MyTheme.accent,
-                                  backgroundColor: Theme.of(context).hoverColor,
-                                  lineHeight: 6,
-                                ).paddingOnly(top: 8),
-                              ),
-                              _waldReceivedActions(item).marginOnly(top: 6),
-                            ],
-                          ).paddingSymmetric(vertical: 9),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            if (item.state == JobState.paused)
-                              WaldFileToolButton(
-                                tooltip: 'Resume',
-                                icon: waldIcon(Icons.play_arrow),
-                                onPressed: () =>
-                                    jobController.resumeJob(item.id),
-                              ).marginOnly(right: 4),
-                            WaldFileToolButton(
-                              tooltip: 'Delete',
-                              icon: waldIcon(Icons.close),
-                              onPressed: () {
-                                jobController.jobTable.removeAt(index);
-                                jobController.cancelJob(item.id);
-                              },
-                            ),
-                          ],
-                        ).marginSymmetric(horizontal: 10),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-          itemCount: jobController.jobTable.length,
-        );
-
-    return Obx(() {
-      final jobs = jobController.jobTable;
-      if (jobs.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(
-            _kWaldPanelMargin, 0, _kWaldPanelMargin, _kWaldPanelMargin),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_jobsExpanded.value)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 260),
-                child: statusListView(jobs),
-              ),
-            WaldTransferBar(
-              jobs: jobs.toList(),
-              expanded: _jobsExpanded.value,
-              iconOf: getIcon,
-              nameOf: displayName,
-              colorOf: (job) => stateColor(job, text: true),
-              actionsOf: _waldReceivedActions,
-              onToggle: _jobsExpanded.toggle,
-              onResume: (job) => jobController.resumeJob(job.id),
-              onCancel: (job) {
-                jobController.jobTable.remove(job);
-                jobController.cancelJob(job.id);
-              },
-              onClear: () {
-                _jobsExpanded.value = false;
-                final finished = jobs
-                    .where((job) =>
-                        job.state == JobState.done ||
-                        job.state == JobState.error)
-                    .toList();
-                for (final job in finished) {
-                  jobController.jobTable.remove(job);
-                  jobController.cancelJob(job.id);
-                }
-              },
+    Widget historyItem(JobProgress item) {
+      final pending = waldJobPending(item);
+      final status = waldJobStatus(item);
+      Widget button(IconData icon, String tooltip, VoidCallback onPressed) =>
+          Tooltip(
+            message: translate(tooltip),
+            child: InkResponse(
+              onTap: onPressed,
+              radius: 14,
+              child: waldIconBox(waldIcon(icon),
+                  box: 24,
+                  size: WaldSize.iconSm,
+                  color: WaldPalette.neutral500),
             ),
+          );
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconTheme.merge(
+                data: const IconThemeData(size: WaldSize.iconSm),
+                child: getIcon(item).marginOnly(top: 2)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tooltip(
+                    waitDuration: const Duration(milliseconds: 500),
+                    message: item.jobName,
+                    child: ExtendedText(
+                      displayName(item),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500),
+                      overflowWidget: const TextOverflowWidget(
+                          child: Text("..."),
+                          position: TextOverflowPosition.start),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(children: [
+                    Expanded(
+                      child: Tooltip(
+                        waitDuration: const Duration(milliseconds: 500),
+                        message: status,
+                        child: Text(status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: stateColor(item, text: true))),
+                      ),
+                    ),
+                    if (!pending)
+                      Text(waldFileTime(item.time),
+                          style: const TextStyle(
+                              fontSize: 12, color: WaldPalette.neutral500)),
+                  ]),
+                  if (item.type == JobType.transfer &&
+                      item.state == JobState.inProgress)
+                    LinearPercentIndicator(
+                      animateFromLastPercent: true,
+                      padding: EdgeInsets.zero,
+                      trailing: SizedBox(
+                        width: 40,
+                        child: Text(
+                          item.percentText,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: WaldSize.smallFont,
+                            color: WaldPalette.neutral600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      barRadius: const Radius.circular(3),
+                      percent: item.percent.clamp(0.0, 1.0),
+                      progressColor: WaldPalette.neutral900,
+                      backgroundColor: WaldPalette.neutral200,
+                      lineHeight: 5,
+                    ).paddingOnly(top: 6),
+                  _waldReceivedActions(item, top: 6),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            if (item.state == JobState.paused)
+              button(Icons.play_arrow, 'Resume',
+                  () => jobController.resumeJob(item.id)),
+            button(Icons.close, pending ? 'Cancel' : 'wald-ft-remove',
+                () => _waldCloseJob(item)),
           ],
         ),
       );
-    });
+    }
+
+    if (history) {
+      return Container(
+        width: side ? WaldTransferPanel.width + _kWaldPanelMargin : null,
+        height: side ? null : _kWaldHistoryHeight,
+        padding: side
+            ? const EdgeInsets.fromLTRB(0, 14, _kWaldPanelMargin, 12)
+            : const EdgeInsets.fromLTRB(
+                _kWaldPanelMargin, 0, _kWaldPanelMargin, 12),
+        child: Obx(() => WaldTransferPanel(
+              jobs: jobController.jobTable.toList(),
+              itemOf: historyItem,
+              onClear: () {
+                for (final job in waldEndedJobs(jobController.jobTable)) {
+                  _waldCloseJob(job);
+                }
+              },
+              onClose: () => _setHistoryOpen(false),
+            )),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          _kWaldPanelMargin, 0, _kWaldPanelMargin, _kWaldPanelMargin),
+      child: Obx(() => WaldTransferBar(
+            jobs: jobController.jobTable.toList(),
+            iconOf: getIcon,
+            nameOf: displayName,
+            colorOf: (job) => stateColor(job, text: true),
+            actionsOf: _waldReceivedActions,
+            onOpenHistory: () => _setHistoryOpen(true),
+            onResume: (job) => jobController.resumeJob(job.id),
+            onCancel: _waldCloseJob,
+          )),
+    );
   }
 
   /// Waldlust(DSK-08): 받기가 끝난 항목의 [파일 열기]·[폴더 열기].
   /// 실행 파일과 폴더는 [폴더 열기]만 둔다(명세 Q-16 (c)).
-  Widget _waldReceivedActions(JobProgress job) {
+  Widget _waldReceivedActions(JobProgress job, {double top = 0}) {
     if (isWeb ||
         job.type != JobType.transfer ||
         !job.isRemoteToLocal ||
@@ -473,7 +496,7 @@ class _FileManagerPageState extends State<FileManagerPage>
         button(Icons.folder_open, 'Open folder',
             () => waldRevealLocalPath(job.to)),
       ],
-    );
+    ).marginOnly(top: top);
   }
 
   void handleDragDone(DropDoneDetails details, bool isLocal) {

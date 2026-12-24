@@ -100,6 +100,31 @@ void main() {
     expect(waldCurrentJob([_job(5, JobState.done), done])?.id, 1);
   });
 
+  test('전송 내역의 끝난 전송은 취소·실패까지 최근 것부터 보인다', () {
+    final old = _job(1, JobState.done)..time = DateTime(2026, 12, 24, 9);
+    final running = _job(2, JobState.inProgress);
+    final paused = _job(3, JobState.paused);
+    final failed = _job(4, JobState.error)..time = DateTime(2026, 12, 24, 11);
+    final cancelled = _job(5, JobState.inProgress)
+      ..err = 'cancel'
+      ..state = JobState.done
+      ..time = DateTime(2026, 12, 24, 10);
+    expect(
+        waldEndedJobs([old, running, paused, failed, cancelled])
+            .map((e) => e.id),
+        [4, 5, 1]);
+    expect(waldJobPending(paused), isTrue);
+  });
+
+  test('끝난 시각은 상태가 바뀔 때만 새로 적는다', () {
+    final past = DateTime(2026, 12, 24, 9);
+    final job = _job(1, JobState.inProgress)..time = past;
+    job.state = JobState.inProgress;
+    expect(job.time, past);
+    job.state = JobState.done;
+    expect(job.time.isAfter(past), isTrue);
+  });
+
   test('수정일은 올해면 월-일 시각, 지난해면 날짜만', () {
     final now = DateTime(2026, 12, 24, 9);
     expect(waldFileTime(DateTime(2026, 12, 23, 10, 52, 39), now: now),
