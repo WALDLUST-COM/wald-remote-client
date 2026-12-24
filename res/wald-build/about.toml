@@ -30,6 +30,7 @@ accepted = [
     "OpenSSL",
     "NCSA",
     "IJG",
+    "OFL-1.1", # 앱에 넣은 Pretendard 글꼴(flutter/assets/fonts/Pretendard-LICENSE.txt)
     "CDLA-Permissive-2.0",
     "LGPL-2.1",
     "LGPL-3.0",
