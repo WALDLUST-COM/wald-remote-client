@@ -6,6 +6,8 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
+import 'package:flutter_hbb/common/widgets/peers_view.dart';
+import 'package:flutter_hbb/common/widgets/wald_ab_panel.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -73,14 +75,18 @@ Widget waldEditButton(Peer peer, {BaseAb? ab}) {
 /// 부록 A-75: [hover] 를 주면(데스크탑) 연결·파일 전송·더보기만 늘 보이고 이름 편집·별은 마우스를 올린 줄에만
 /// 보인다(즐겨찾기한 기기의 노란 별은 늘 보인다). 자리는 그대로 차지해 줄이 흔들리지 않는다. 마우스가 없는
 /// 화면(Android 가로 등)은 [hover] 를 주지 않아 전부 보인다. 순서: 이름 편집, 별, 연결, 파일 전송, 더보기.
+///
+/// 목록형 줄([row], wald_peer_row.dart)은 켜진 기기만 연결을 검정 글자 버튼으로 보이고, 꺼진 기기는 그 자리에
+/// '꺼짐'을 적는다. 꺼진 기기도 더블클릭이나 더보기 메뉴로는 접속해 볼 수 있다(상태가 늦게 바뀔 수 있어서).
 Widget waldAbCardActions(
     BuildContext context, Peer peer, PeerTabIndex tab, Widget more,
-    {RxBool? hover}) {
+    {RxBool? hover, bool row = false}) {
   Widget onHover(Widget child) => hover == null
       ? child
       : Obx(() => Visibility(
           visible: hover.value,
-          maintainSize: true,
+          // 목록형(row)은 숨은 버튼 자리를 이름과 ID 에 내준다 — 좁은 창에서 ID 가 잘렸다.
+          maintainSize: !row,
           maintainAnimation: true,
           maintainState: true,
           child: child));
@@ -95,19 +101,46 @@ Widget waldAbCardActions(
   // 더보기(⋮)는 늘 보인다(줄 끝 — 메뉴로 가는 길이 오른쪽 클릭뿐이면 찾기 어렵다).
   return Row(mainAxisSize: MainAxisSize.min, children: [
     if (edit != null) onHover(edit),
-    _waldFavButton(peer, hover: hover),
-    _waldCardButton(Icons.screen_share_outlined, translate('Connect'),
-        () => connectInPeerTab(context, peer, tab)),
+    _waldFavButton(peer, hover: hover, keepSize: !row),
+    if (row)
+      _waldRowConnect(peer.online, () => connectInPeerTab(context, peer, tab))
+    else
+      _waldCardButton(Icons.screen_share_outlined, translate('Connect'),
+          () => connectInPeerTab(context, peer, tab)),
     _waldCardButton(Icons.folder_outlined, translate('Transfer file'),
         () => connectInPeerTab(context, peer, tab, isFileTransfer: true)),
     more,
   ]);
 }
 
+Widget _waldRowConnect(bool online, VoidCallback onPressed) {
+  return Container(
+    constraints: const BoxConstraints(minWidth: 56),
+    margin: const EdgeInsets.symmetric(horizontal: 6),
+    child: online
+        ? SizedBox(
+            height: 28,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(56, 28)),
+              onPressed: onPressed,
+              child: Text(translate('Connect'),
+                  strutStyle: waldButtonStrut(13),
+                  style: const TextStyle(fontSize: 13)),
+            ),
+          )
+        : Text(translate('Inactive'),
+            textAlign: TextAlign.center,
+            style:
+                const TextStyle(fontSize: 12, color: WaldPalette.neutral400)),
+  );
+}
+
 /// 최근 세션·즐겨찾기 카드에서 이름을 바꿀 '전체' 주소록. 어드민 기기가 아니거나 권한이 없으면 null(DSK-06).
 BaseAb? waldRenameAllAb(Peer peer) {
   final all = gFFI.abModel.addressbooks.values
-      .where((e) => e.sharedProfile()?.guid == _kAllAbGuid)
+      .where((e) => e.sharedProfile()?.guid == kWaldAllAbGuid)
       .firstOrNull;
   if (all != null &&
       waldCanRename(all) &&
@@ -119,7 +152,7 @@ BaseAb? waldRenameAllAb(Peer peer) {
 
 /// Waldlust(DSK-04, 부록 A-53): 즐겨찾기 별 — 즐겨찾기면 노란 채운 별, 아니면 회색 외곽선 별.
 /// Lucide 에는 채운 별이 없어(`Icons.star` 도 외곽선으로 바뀐다) 채운 별은 표에 없는 `Icons.star_rounded`(Material)다.
-Widget _waldFavButton(Peer peer, {RxBool? hover}) {
+Widget _waldFavButton(Peer peer, {RxBool? hover, bool keepSize = true}) {
   WaldFavorites.ensureLoaded();
   return Obx(() {
     final fav = WaldFavorites.ids.contains(peer.id);
@@ -133,7 +166,7 @@ Widget _waldFavButton(Peer peer, {RxBool? hover}) {
         ? button
         : Visibility(
             visible: fav || hover.value,
-            maintainSize: true,
+            maintainSize: keepSize,
             maintainAnimation: true,
             maintainState: true,
             child: button);
@@ -155,22 +188,19 @@ Widget _waldCardButton(IconData icon, String tooltip, VoidCallback onTap,
   );
 }
 
-/// Waldlust(DSK-05, 부록 A-16~A-18): 카드 부제 = 디바이스 · ID(A-17 에서 맨 앞 브랜드를, A-18 에서 끝의 호스트네임을 뺐다).
-/// 디바이스가 없으면 '미지정'. 어드민 정보가 없는 기기(로그아웃, 권한 밖 — waldBrand 가 null)는 null → 업스트림
-/// 부제(username@hostname). 최근접속목록·즐겨찾기는 `WaldPeerNames.apply` 가 값을 채운다.
+/// Waldlust(DSK-05): 카드 부제 = ID · 디바이스. 어드민 정보가 없는 기기(로그아웃, 권한 밖 — waldBrand 가 null)는
+/// null → 업스트림 부제(username@hostname). 최근접속목록·즐겨찾기는 `WaldPeerNames.apply` 가 값을 채운다.
 ///
-/// 부록 A-75: 이름이 없는 기기는 제목이 곧 ID 라 부제에서 ID 를 되풀이하지 않는다(기존 '미지정 · ID' — 같은 ID 가
-/// 두 줄). 디바이스가 없을 때는 '디바이스 미지정'으로 적는다 — 왼쪽 브랜드 목록의 '미지정'(브랜드 없음)과
-/// 같은 말이라 무엇이 미지정인지 알 수 없었다.
-String? waldPeerSubtitle(Peer peer) {
+/// - 이름이 없는 기기는 제목이 곧 ID 라 부제에서 ID 를 되풀이하지 않는다.
+/// - 디바이스가 없으면 적지 않는다(전에는 '디바이스 미지정' — 대부분의 줄에 같은 말이 붙었다).
+/// - 검색 중([withBrand])에는 브랜드를 앞에 적는다 — 브랜드 이름으로도 찾으므로 왜 나왔는지 보이게.
+String? waldPeerSubtitle(Peer peer, {bool withBrand = false}) {
   if (peer.waldBrand == null) return null;
-  final device = peer.waldDevice;
   return [
-    device == null || device.isEmpty
-        ? translate('wald-device-unassigned')
-        : device,
+    if (withBrand) peer.waldBrand ?? '',
     if (peer.alias.isNotEmpty) formatID(peer.id),
-  ].join(' · ');
+    peer.waldDevice ?? '',
+  ].where((e) => e.isNotEmpty).join(' · ');
 }
 
 /// Waldlust(DSK-04 — 부록 A-75): 기기 아바타 — 회색 바탕 + 회색 플랫폼 그림. 기존에는 ID 로 만든 임의의 색
@@ -198,8 +228,7 @@ class _WaldOsTone {
 
 const _waldOsToneWindows =
     _WaldOsTone('win', Color(0xFF0067B8), Color(0xFFE6F1FA));
-const _waldOsToneMac =
-    _WaldOsTone('mac', Color(0xFF1D1D1F), waldPeerAvatarBg);
+const _waldOsToneMac = _WaldOsTone('mac', Color(0xFF1D1D1F), waldPeerAvatarBg);
 const _waldOsToneLinux =
     _WaldOsTone('linux', Color(0xFF333333), waldPeerAvatarBg);
 const _waldOsToneAndroid =
@@ -218,7 +247,8 @@ _WaldOsTone? _waldOsTone(String platform) {
 Color waldPlatformAvatarBg(String platform) =>
     _waldOsTone(platform)?.bg ?? waldPeerAvatarBg;
 
-Widget waldPlatformIcon(String platform, {required double size}) {
+/// [color] 를 주면 OS 색 대신 그 색으로 그린다(꺼진 기기).
+Widget waldPlatformIcon(String platform, {required double size, Color? color}) {
   final tone = _waldOsTone(platform);
   if (tone == null) {
     // 플랫폼을 모르는 기기(한 번도 접속하지 않았거나 어드민 정보가 없음)는 모니터 그림.
@@ -227,19 +257,40 @@ Widget waldPlatformIcon(String platform, {required double size}) {
         width: size,
         height: size,
         child: Icon(waldIcon(Icons.computer),
-            size: size * 0.8, color: WaldPalette.neutral500));
+            size: size * 0.8, color: color ?? WaldPalette.neutral500));
   }
   return SvgPicture.asset('assets/${tone.asset}.svg',
       height: size,
       width: size,
-      colorFilter: ColorFilter.mode(tone.fg, BlendMode.srcIn));
+      colorFilter: ColorFilter.mode(color ?? tone.fg, BlendMode.srcIn));
 }
 
 /// Waldlust(DSK-04): 주소록 왼쪽 패널에 선택 드롭다운·태그 대신 브랜드 목록을 둔다(`address_book.dart`).
 /// const 가 아닌 것은 업스트림 패널 코드가 죽은 코드로 표시되지 않게 하려는 것이다.
 final waldAbBrandPanel = true;
 
-const _kAllAbGuid = 'all'; // 서버의 '전체' 주소록(권한 범위 전체 기기)
+const kWaldAllAbGuid = 'all'; // 서버의 '전체' 주소록(권한 범위 전체 기기)
+const kWaldUnassignedAbGuid = 'unassigned'; // 서버의 '미지정'(브랜드 없는 기기)
+
+String? waldAbGuid(String name) =>
+    gFFI.abModel.addressbooks[name]?.sharedProfile()?.guid;
+
+/// 지금 다른 브랜드를 보고 있으면 '전체' 주소록의 이름, 이미 '전체'이거나 없으면 null.
+String? waldOtherAllBrandName() {
+  final names = gFFI.abModel.addressBookNames();
+  final all = names.firstWhereOrNull((e) => waldAbGuid(e) == kWaldAllAbGuid);
+  return all == gFFI.abModel.currentName.value ? null : all;
+}
+
+/// 브랜드를 고른다. 업스트림은 이미 받은 주소록을 다시 받지 않으므로, 다른 주소록에서 바꾼 이름이 늦게 보이지
+/// 않게 다시 받는다.
+Future<void> waldSelectBrand(String name) async {
+  final pulled = gFFI.abModel.addressbooks[name]?.initialized == true;
+  await gFFI.abModel.setCurrentName(name);
+  if (pulled) {
+    gFFI.abModel.pullAb(force: ForcePullAb.current, quiet: true);
+  }
+}
 
 /// Waldlust(DSK-04, 부록 A-53): 브랜드 목록 패널 폭 — 오른쪽 경계를 끌어 바꾸고, 놓으면 저장한다.
 /// 범위는 160~400, 창이 좁으면 창 너비의 35% 까지(기기 목록이 너무 좁아지지 않게).
@@ -309,15 +360,28 @@ class _WaldAbPanelSplitterState extends State<WaldAbPanelSplitter> {
   }
 }
 
-/// Waldlust(DSK-04, 부록 A-18): 주소록 기기 목록 위에 한 줄 — 전체·활성·비활성 수.
-/// 2026-10-15(부록 A-27): 브랜드명과 '클라이언트'는 뺐다(왼쪽 목록에서 고른 브랜드가 보인다).
-/// 활성은 카드 점과 같은 기준(hbbs 온라인 조회 → `Peer.online`)이고, 조회 결과가 오면 목록 모델이 알린다.
+/// Waldlust(DSK-04, 부록 A-18): 주소록 기기 목록 위에 한 줄 — 전체·켜짐·꺼짐 수. 검색 중에는 검색 결과로 센다.
+/// 켜짐은 카드 점과 같은 기준(hbbs 온라인 조회 → `Peer.online`)이고, 조회 결과가 오면 목록 모델이 알린다.
+/// 데스크탑은 누르면 걸러지는 칩(wald_ab_panel.dart), 폰은 글자만이다.
 Widget waldAbCountBar(Widget list) {
   if (!waldAbBrandPanel) return list;
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [const _WaldAbCountBar(), Expanded(child: list)],
+    children: [
+      isDesktop || isWebDesktop
+          ? const WaldAbFilterBar()
+          : const _WaldAbCountBar(),
+      Expanded(child: list)
+    ],
   );
+}
+
+/// 지금 주소록에서 검색어에 맞는 기기 수(전체·켜짐).
+(int, int) waldAbSearchCounts() {
+  final query = peerSearchText.value.trim().toLowerCase();
+  final peers = gFFI.abModel.peersModel.peers
+      .where((p) => waldMatchPeer(query, p, PeerTabIndex.ab));
+  return (peers.length, peers.where((p) => p.online).length);
 }
 
 class _WaldAbCountBar extends StatelessWidget {
@@ -325,38 +389,55 @@ class _WaldAbCountBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final model = gFFI.abModel.peersModel;
     final style = TextStyle(
         fontSize: 13,
         color: Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.6));
-    // 색은 카드 점(peer_card.dart getOnline)과 같다.
-    Widget count(Color color, String label, int n) => Row(
+    Widget count(bool online, int n) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(radius: 3, backgroundColor: color)
-                .marginOnly(right: 5),
-            Text('${translate(label)} $n', style: style),
+            waldOnlineDot(online).marginOnly(right: 5),
+            Text('${translate(online ? 'Active' : 'Inactive')} $n',
+                style: style),
           ],
         ).marginOnly(left: 14);
-    // 주소록을 바꾸면 목록 모델이 다시 채워지며 알린다 — 브랜드명을 읽지 않으므로 Obx 는 두지 않는다.
-    return ListenableBuilder(
-      listenable: model,
-      builder: (context, _) {
-        final total = model.peers.length;
-        final online = model.peers.where((p) => p.online).length;
-        return Row(children: [
-          Text('${translate('Total')} $total', style: style),
-          count(Colors.green, 'Active', online),
-          count(WaldPalette.red600, 'Inactive', total - online),
-        ]);
-      },
-    ).marginOnly(left: 2, bottom: 8);
+    return Obx(() {
+      final searching = peerSearchText.value.trim().isNotEmpty;
+      return ListenableBuilder(
+        listenable: gFFI.abModel.peersModel,
+        builder: (context, _) {
+          final (total, online) = waldAbSearchCounts();
+          return Row(children: [
+            Text(
+                searching
+                    ? translate('wald-results-{$total}')
+                    : '${translate('Total')} $total',
+                style: style),
+            count(true, online),
+            count(false, total - online),
+          ]);
+        },
+      );
+    }).marginOnly(left: 2, bottom: 8);
   }
 }
 
+/// 켜짐·꺼짐 점 — 켜짐은 초록, 꺼짐은 빈 회색 고리. 꺼짐을 빨강으로 두면(전에는 red600) 매장 영업 시간 밖이면
+/// 화면이 온통 빨개 오류처럼 보였다.
+Widget waldOnlineDot(bool online, {double size = 7}) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: online ? WaldPalette.green600 : WaldPalette.white,
+        border: online
+            ? null
+            : Border.all(color: WaldPalette.neutral400, width: size / 5),
+      ),
+    );
+
 /// 브랜드 줄의 클라이언트 수(부록 A-53). 아직 받지 않은 주소록(로그인 직후 미리 받기 전)은 null.
 /// 다시 받는 동안은 initialized 가 잠시 false 라 기기가 있으면 그대로 센다.
-int? _waldAbPeerCount(String name) {
+int? waldAbPeerCount(String name) {
   final ab = gFFI.abModel.addressbooks[name];
   if (ab == null) return null;
   final n = ab.peers.length;
@@ -377,8 +458,8 @@ class WaldAbBrandSelector extends StatelessWidget {
       final abModel = gFFI.abModel;
       final name = abModel.currentName.value;
       final isAll =
-          abModel.addressbooks[name]?.sharedProfile()?.guid == _kAllAbGuid;
-      final count = _waldAbPeerCount(name);
+          abModel.addressbooks[name]?.sharedProfile()?.guid == kWaldAllAbGuid;
+      final count = waldAbPeerCount(name);
       return InkWell(
         borderRadius: radius,
         onTap: () => _showWaldAbBrandSheet(context),
@@ -429,21 +510,18 @@ void _showWaldAbBrandSheet(BuildContext context) {
               borderRadius: BorderRadius.circular(2)),
         ).marginOnly(top: 10, bottom: 12),
         Flexible(
-            child: WaldAbBrandList(
-                isPortrait: true, onSelected: () => Navigator.pop(context))),
+            child: WaldAbBrandList(onSelected: () => Navigator.pop(context))),
         const SizedBox(height: 12),
       ]),
     ),
   );
 }
 
-/// 브랜드(공유 주소록) 목록. 맨 위는 '전체', 나머지는 드롭다운과 같은 이름순. 고르면 오른쪽에 그 기기 목록이 보인다.
-/// 세로(폰)는 하단 시트 안에서만 쓰고(부록 A-57), 줄을 고르면 [onSelected] 로 시트를 닫는다.
+/// 폰 하단 시트의 브랜드(공유 주소록) 목록(부록 A-57). 맨 위는 '전체', 나머지는 이름순. 줄을 고르면 [onSelected] 로
+/// 시트를 닫는다. 가로 화면의 왼쪽 패널은 `WaldAbBrandPanel`(wald_ab_panel.dart)이다.
 class WaldAbBrandList extends StatelessWidget {
-  final bool isPortrait;
   final VoidCallback? onSelected;
-  const WaldAbBrandList({Key? key, required this.isPortrait, this.onSelected})
-      : super(key: key);
+  const WaldAbBrandList({Key? key, this.onSelected}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -452,21 +530,18 @@ class WaldAbBrandList extends StatelessWidget {
       final names = abModel.addressBookNames()
         ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       final allIndex = names.indexWhere((e) =>
-          abModel.addressbooks[e]?.sharedProfile()?.guid == _kAllAbGuid);
+          abModel.addressbooks[e]?.sharedProfile()?.guid == kWaldAllAbGuid);
       if (allIndex > 0) names.insert(0, names.removeAt(allIndex));
       final current = abModel.currentName.value;
       // 부록 A-53: 줄마다 클라이언트 수. 지연 생성되는 itemBuilder 는 Obx 가 추적하지 못해 여기서 미리 센다.
-      final counts = names.map(_waldAbPeerCount).toList();
-      final list = ListView.builder(
-          shrinkWrap: isPortrait,
+      final counts = names.map(waldAbPeerCount).toList();
+      return ListView.builder(
+          shrinkWrap: true,
           itemCount: names.length,
           itemBuilder: (context, index) => _buildItem(context, names[index],
               isAll: index == 0 && allIndex >= 0,
               selected: names[index] == current,
               count: counts[index]));
-      // 부록 A-57: 세로는 하단 시트가 높이를 정한다(예전 높이 1/6 제한은 3줄만 보여 뺐다).
-      if (isPortrait) return list;
-      return list.marginOnly(top: 8);
     });
   }
 
@@ -478,14 +553,9 @@ class WaldAbBrandList extends StatelessWidget {
     final fg = selected ? wald.primaryFg : null;
     return InkWell(
       borderRadius: radius,
-      onTap: () async {
+      onTap: () {
         onSelected?.call();
-        // 업스트림은 이미 받은 주소록을 다시 받지 않는다. 다른 주소록에서 바꾼 이름이 늦게 보이지 않게 다시 받는다.
-        final pulled = gFFI.abModel.addressbooks[name]?.initialized == true;
-        await gFFI.abModel.setCurrentName(name);
-        if (pulled) {
-          gFFI.abModel.pullAb(force: ForcePullAb.current, quiet: true);
-        }
+        waldSelectBrand(name);
       },
       child: Container(
         decoration: BoxDecoration(
@@ -500,7 +570,7 @@ class WaldAbBrandList extends StatelessWidget {
                       color: fg ?? MyTheme.accent, size: 19)
                   .marginOnly(right: 6),
             Expanded(
-                child: _ellipsisWithTooltip(
+                child: waldEllipsisText(
                     gFFI.abModel.translatedName(name), TextStyle(color: fg))),
             // 부록 A-53: 클라이언트 수 — 개수 줄과 같은 크기·투명도.
             if (count != null)
@@ -516,21 +586,21 @@ class WaldAbBrandList extends StatelessWidget {
       ),
     ).marginSymmetric(horizontal: 8).marginOnly(bottom: 2);
   }
+}
 
-  /// 부록 A-53: 긴 브랜드 이름이 말줄임되면 마우스를 올렸을 때 전체 이름을 보인다.
-  Widget _ellipsisWithTooltip(String text, TextStyle style) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final t = Text(text, style: style, overflow: TextOverflow.ellipsis);
-      final painter = TextPainter(
-        text: TextSpan(
-            text: text, style: DefaultTextStyle.of(context).style.merge(style)),
-        maxLines: 1,
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout(maxWidth: constraints.maxWidth);
-      final cut = painter.didExceedMaxLines;
-      painter.dispose();
-      return cut ? Tooltip(message: text, child: t) : t;
-    });
-  }
+/// 부록 A-53: 긴 브랜드 이름이 말줄임되면 마우스를 올렸을 때 전체 이름을 보인다.
+Widget waldEllipsisText(String text, TextStyle style) {
+  return LayoutBuilder(builder: (context, constraints) {
+    final t = Text(text, style: style, overflow: TextOverflow.ellipsis);
+    final painter = TextPainter(
+      text: TextSpan(
+          text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: constraints.maxWidth);
+    final cut = painter.didExceedMaxLines;
+    painter.dispose();
+    return cut ? Tooltip(message: text, child: t) : t;
+  });
 }

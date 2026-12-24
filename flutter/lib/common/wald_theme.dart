@@ -9,7 +9,18 @@
 // 값 = 어드민 빌드(Lightning CSS)가 Tailwind v4 amber-700 oklch 에 내보내는 hex 대체값 — 다른 색과 같은 규칙이다.
 // 다크 모드는 보류다(MyTheme.getThemeModePreference) — 다크 값은 다시 도입할 때를 위해 남긴다.
 // 이 파일은 common.dart 를 import 하지 않는다(common.dart 가 이 파일을 쓴다).
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+/// 데스크탑 화면 글꼴. OS 기본 글꼴에 맡기면 Windows 는 한글만 대체 글꼴(맑은 고딕)로 그려져 영문은 굵고 한글은
+/// 가늘었고, macOS 와 글자 폭·굵기도 달랐다. 그래서 같은 글꼴 파일(Pretendard, 400·500·600)을 앱에 넣는다.
+/// 휴대폰은 기기 기본 글꼴을 그대로 쓴다(null).
+final String? waldFontFamily = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux)
+    ? 'Pretendard'
+    : null;
 
 class WaldPalette {
   WaldPalette._();
@@ -185,15 +196,20 @@ InputDecorationTheme waldInputTheme(Brightness brightness) {
 
 const _kButtonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(WaldSize.radius)));
-const _kButtonTextStyle =
-    TextStyle(fontSize: WaldSize.buttonFont, fontWeight: FontWeight.w500);
+/// 버튼과 메뉴는 이 스타일로 글자 스타일을 통째로 바꿔서 테마의 글꼴을 물려받지 않는다 — 글꼴을 직접 준다.
+/// `ButtonStyle.textStyle` 을 새로 정하는 곳은 모두 같다.
+final _kButtonTextStyle = TextStyle(
+    fontFamily: waldFontFamily,
+    fontSize: WaldSize.buttonFont,
+    fontWeight: FontWeight.w500);
 
-/// 버튼 라벨용 StrutStyle. 한글만 있는 라벨은 대체 글꼴(macOS Apple SD Gothic Neo)의 줄 상자로
-/// 놓여 약 0.064em 위로 뜬다(그 글꼴의 ascent/descent 가 비대칭). 줄 상자를 기본 글꼴(SF·Segoe UI)
-/// 기준으로 고정하면(forceStrutHeight) 한글·영문 모두 세로 가운데에 온다. TextStyle.height 로는
-/// 고쳐지지 않는다(여백이 늘어도 치우침은 그대로다). fontSize 는 라벨 글자 크기와 같아야 한다.
+/// 버튼 라벨용 StrutStyle. 휴대폰처럼 한글이 대체 글꼴로 그려지면 라벨이 약 0.064em 위로 뜬다(그 글꼴의
+/// ascent/descent 가 비대칭). 줄 상자를 기본 글꼴 기준으로 고정하면(forceStrutHeight) 한글·영문 모두 세로
+/// 가운데에 온다. TextStyle.height 로는 고쳐지지 않는다(여백이 늘어도 치우침은 그대로다).
+/// 글꼴과 fontSize 는 라벨과 같아야 한다.
 StrutStyle waldButtonStrut([double fontSize = WaldSize.buttonFont]) =>
     StrutStyle(
+      fontFamily: waldFontFamily,
       fontSize: fontSize,
       height: 1.25,
       leadingDistribution: TextLeadingDistribution.even,
@@ -204,7 +220,7 @@ StrutStyle waldButtonStrut([double fontSize = WaldSize.buttonFont]) =>
 /// 데스크탑은 압축 밀도(28px·세로 여백 0)를 쓰지 않는다.
 ButtonStyle _waldButtonBase({required bool desktop}) => ButtonStyle(
       shape: const WidgetStatePropertyAll(_kButtonShape),
-      textStyle: const WidgetStatePropertyAll(_kButtonTextStyle),
+      textStyle: WidgetStatePropertyAll(_kButtonTextStyle),
       padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 16, vertical: 6)),
       minimumSize:

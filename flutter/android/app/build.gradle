@@ -148,6 +148,13 @@ flutter {
     source '../..'
 }
 
+// Waldlust(DSK-07): 데스크탑 전용 글꼴은 APK 에 넣지 않는다(약 4.7MB) — 휴대폰·매장 기기는 기기 기본 글꼴을 쓴다.
+tasks.configureEach { task ->
+    if (task.name.startsWith('copyFlutterAssets')) {
+        task.exclude '**/Pretendard-*'
+    }
+}
+
 dependencies {
     implementation 'com.google.protobuf:protobuf-javalite:3.20.1'
     implementation "androidx.media:media:1.6.0"

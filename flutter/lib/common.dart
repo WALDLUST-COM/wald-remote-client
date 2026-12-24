@@ -446,6 +446,7 @@ class MyTheme {
     // https://stackoverflow.com/questions/77537315/after-upgrading-to-flutter-3-16-the-app-bar-background-color-button-size-and
     useMaterial3: false,
     brightness: Brightness.light,
+    fontFamily: waldFontFamily, // Waldlust(DSK-07)
     hoverColor: WaldPalette.neutral200,
     scaffoldBackgroundColor: Colors.white,
     dialogBackgroundColor: Colors.white,
@@ -553,6 +554,7 @@ class MyTheme {
   static ThemeData darkTheme = ThemeData(
     useMaterial3: false,
     brightness: Brightness.dark,
+    fontFamily: waldFontFamily, // Waldlust(DSK-07)
     hoverColor: WaldPalette.neutral800,
     scaffoldBackgroundColor: WaldPalette.neutral950,
     dialogBackgroundColor: WaldPalette.neutral950,
@@ -1141,6 +1143,7 @@ void showToast(String text,
                 text,
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                    fontFamily: waldFontFamily,
                     decoration: TextDecoration.none,
                     fontWeight: FontWeight.w300,
                     fontSize: 18,
@@ -1826,7 +1829,11 @@ bool waldIdMatches(String id, String query) {
 }
 
 Future<bool> matchPeer(
-    String searchText, Peer peer, PeerTabIndex peerTabIndex) async {
+        String searchText, Peer peer, PeerTabIndex peerTabIndex) async =>
+    waldMatchPeer(searchText, peer, peerTabIndex);
+
+/// 개수 칩(wald_ab_panel.dart)도 목록과 같은 기준으로 세도록 동기 함수로 둔다.
+bool waldMatchPeer(String searchText, Peer peer, PeerTabIndex peerTabIndex) {
   if (searchText.isEmpty) {
     return true;
   }
@@ -1838,6 +1845,11 @@ Future<bool> matchPeer(
     return true;
   }
   if (peer.alias.toLowerCase().contains(searchText)) {
+    return true;
+  }
+  // Waldlust(DSK-04): 어드민 브랜드·디바이스 이름으로도 찾는다.
+  if ((peer.waldBrand ?? '').toLowerCase().contains(searchText) ||
+      (peer.waldDevice ?? '').toLowerCase().contains(searchText)) {
     return true;
   }
   if (peerTabShowNote(peerTabIndex) &&
@@ -3854,6 +3866,7 @@ class ComboBox extends StatelessWidget {
             elevation: 16,
             underline: Container(),
             style: TextStyle(
+                fontFamily: waldFontFamily, // Waldlust(DSK-07)
                 color: enabled
                     ? Theme.of(context).textTheme.titleMedium?.color
                     : disabledTextColor(context, enabled)),
@@ -3891,7 +3904,7 @@ Color? disabledTextColor(BuildContext context, bool enabled) {
       : Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.6);
 }
 
-Widget loadPowered(BuildContext context) {
+Widget loadPowered(BuildContext context, {TextStyle? style}) {
   if (bind.mainGetBuildinOption(key: "hide-powered-by-me") == 'Y') {
     return SizedBox.shrink();
   }
@@ -3904,14 +3917,13 @@ Widget loadPowered(BuildContext context) {
         launchUrl(Uri.parse(kWaldOssUrl));
       },
       child: Opacity(
-          opacity: 0.5,
+          opacity: style == null ? 0.5 : 1,
           child: Text(
             translate("powered_by_me"),
             overflow: TextOverflow.clip,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(fontSize: 9, decoration: TextDecoration.underline),
+            style: style ??
+                Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 9, decoration: TextDecoration.underline),
           )),
     ),
   ).marginOnly(top: 6);

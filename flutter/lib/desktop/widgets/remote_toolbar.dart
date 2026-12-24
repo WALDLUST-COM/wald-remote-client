@@ -24,6 +24,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../common/shared_state.dart';
 import './popup_menu.dart';
+import './wald_toolbar.dart';
 import './kb_layout_type_chooser.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
@@ -335,52 +336,26 @@ class ToolbarState {
 }
 
 class _ToolbarTheme {
-  // Waldlust(DSK-07): 어드민 톤. 일반 버튼은 어두운 알약(라이트·다크 모두에서 보인다),
-  // 켜진 상태(핀·현재 화면 등)는 밝은 회색 알약, 닫기·녹화 중은 빨강.
-  // 2026-10-15(부록 A-27): 켜짐은 파랑이었다. 검정(n900)은 일반 알약(n800)과 구분이 안 돼 밝은 회색으로 둔다.
-  static const Color blueColor = WaldPalette.neutral500;
-  static const Color hoverBlueColor = WaldPalette.neutral600;
-  static const Color pillColor = WaldPalette.neutral800;
-  static const Color hoverPillColor = WaldPalette.neutral700;
-  static Color inactiveColor = WaldPalette.neutral800;
-  static Color hoverInactiveColor = WaldPalette.neutral700;
+  // Waldlust(DSK-07): 모양은 wald_toolbar.dart 에 있다. 켜진 것만 검정 바탕, 녹화 중·통화 대기는 빨강.
+  static const Color blueColor = WaldToolbar.active;
+  static const Color hoverBlueColor = WaldToolbar.activeHover;
+  static const Color pillColor = WaldToolbar.idle;
+  static const Color hoverPillColor = WaldToolbar.idleHover;
+  static Color inactiveColor = WaldToolbar.idle;
+  static Color hoverInactiveColor = WaldToolbar.idleHover;
 
   static const Color redColor = WaldPalette.red600;
   static const Color hoverRedColor = WaldPalette.red700;
   // kMinInteractiveDimension
   static const double height = 20.0;
-  static const double dividerHeight = 12.0;
 
-  static const double buttonSize = 32;
-  static const double buttonHMargin = 2;
-  static const double buttonVMargin = 6;
-  static const double iconRadius = 8;
+  static const double buttonHMargin = WaldToolbar.hMargin;
+  static const double buttonVMargin = WaldToolbar.vMargin;
   static const double elevation = 3;
-
-  static double dividerSpaceToAction = isWindows ? 8 : 14;
-
-  static double menuBorderRadius = isWindows ? 5.0 : 7.0;
-  static EdgeInsets menuPadding = isWindows
-      ? EdgeInsets.fromLTRB(4, 12, 4, 12)
-      : EdgeInsets.fromLTRB(6, 14, 6, 14);
-  static const double menuButtonBorderRadius = 3.0;
 
   static Color borderColor(BuildContext context) =>
       MyTheme.color(context).border3 ?? MyTheme.border;
 
-  static Color? dividerColor(BuildContext context) =>
-      MyTheme.color(context).divider;
-
-  static MenuStyle defaultMenuStyle(BuildContext context) => MenuStyle(
-        side: MaterialStateProperty.all(BorderSide(
-          width: 1,
-          color: borderColor(context),
-        )),
-        shape: MaterialStatePropertyAll(RoundedRectangleBorder(
-            borderRadius:
-                BorderRadius.circular(_ToolbarTheme.menuBorderRadius))),
-        padding: MaterialStateProperty.all(_ToolbarTheme.menuPadding),
-      );
   static final defaultMenuButtonStyle = ButtonStyle(
     backgroundColor: MaterialStatePropertyAll(Colors.transparent),
     padding: MaterialStatePropertyAll(EdgeInsets.zero),
@@ -778,16 +753,19 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
   }
 
   Widget _buildDraggableCollapse(
-      BuildContext context, _ToolbarEdge edge, bool isHorizontal) {
+      BuildContext context, _ToolbarEdge edge, bool isHorizontal,
+      {bool handleOnly = false}) {
     return Obx(() {
       if (collapse.isFalse && _dragging.isFalse) {
         triggerAutoHide();
       }
       final borderRadius = _collapseHandleBorderRadius(edge);
       return Offstage(
-        offstage: _dragging.isTrue,
+        // Waldlust(DSK-07): 막대 안의 손잡이는 끄는 동안에도 자리를 지킨다(막대 폭이 바뀌지 않게).
+        offstage: _dragging.isTrue && !handleOnly,
         child: Material(
-          elevation: _ToolbarTheme.elevation,
+          elevation: handleOnly ? 0 : _ToolbarTheme.elevation,
+          color: handleOnly ? Colors.transparent : null,
           shadowColor: MyTheme.color(context).shadow,
           borderRadius: borderRadius,
           child: _DraggableShowHide(
@@ -809,6 +787,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
             setFullscreen: _setFullscreen,
             setMinimize: _minimize,
             borderRadius: borderRadius,
+            handleOnly: handleOnly,
           ),
         ),
       );
@@ -817,8 +796,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
 
   Widget _buildToolbar(
       BuildContext context, _ToolbarEdge edge, bool isHorizontal) {
+    // Waldlust(DSK-07): 손잡이 | 고정 | 보기·조작 메뉴 | 도구 | 창 | 닫기 순서의 막대 하나.
+    final divider = WaldToolbar.divider(isHorizontal);
     final List<Widget> toolbarItems = [];
+    toolbarItems.add(
+        _buildDraggableCollapse(context, edge, isHorizontal, handleOnly: true));
     toolbarItems.add(_PinMenu(state: widget.state));
+    toolbarItems.add(divider);
     toolbarItems.add(Obx(() {
       final privacyModeState = PrivacyModeState.find(widget.id);
       if ((privacyModeState.isEmpty ||
@@ -830,10 +814,6 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         return const Offstage();
       }
     }));
-    if (!isWebDesktop) {
-      toolbarItems.add(_MobileActionMenu(ffi: widget.ffi));
-    }
-
     toolbarItems.add(Obx(() {
       final privacyModeState = PrivacyModeState.find(widget.id);
       if ((privacyModeState.isEmpty ||
@@ -848,9 +828,6 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         return Offstage();
       }
     }));
-
-    toolbarItems
-        .add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
     toolbarItems.add(_DisplayMenu(
       id: widget.id,
       ffi: widget.ffi,
@@ -861,7 +838,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     if (widget.ffi.connType == ConnType.defaultConn) {
       toolbarItems.add(_KeyboardMenu(id: widget.id, ffi: widget.ffi));
     }
-    // Waldlust(DSK-07): 제어 메뉴 안의 '파일 전송'을 툴바 버튼으로도 둔다(부록 A-10).
+    toolbarItems
+        .add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
+    toolbarItems.add(divider);
+    if (!isWebDesktop) {
+      toolbarItems.add(_MobileActionMenu(ffi: widget.ffi));
+    }
+    // Waldlust(DSK-07): '파일 전송'은 제어 메뉴가 아니라 툴바 버튼으로만 둔다(부록 A-10, A-85).
     if (widget.ffi.connType == ConnType.defaultConn && isDesktop) {
       toolbarItems.add(_WaldFileTransferButton(id: widget.id, ffi: widget.ffi));
     }
@@ -870,17 +853,16 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
+    toolbarItems.add(divider);
+    toolbarItems.addAll(_waldWindowButtons(edge));
+    toolbarItems.add(divider);
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
-    final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
-    // innerAxis: how the toolbar icons themselves flow.
-    // outerAxis: how the toolbar block and the handle stack against each other
-    // (perpendicular to the dock edge, so the handle hangs off the interior face).
+    final toolbarBorderRadius = BorderRadius.circular(WaldToolbar.barRadius);
     final innerAxis = isHorizontal ? Axis.horizontal : Axis.vertical;
-    final outerAxis = isHorizontal ? Axis.vertical : Axis.horizontal;
     final spacer = isHorizontal
-        ? SizedBox(width: _ToolbarTheme.buttonHMargin * 2)
-        : SizedBox(height: _ToolbarTheme.buttonHMargin * 2);
-    final toolbarMaterial = Material(
+        ? SizedBox(width: _ToolbarTheme.buttonVMargin)
+        : SizedBox(height: _ToolbarTheme.buttonVMargin);
+    return Material(
       elevation: _ToolbarTheme.elevation,
       shadowColor: MyTheme.color(context).shadow,
       borderRadius: toolbarBorderRadius,
@@ -895,16 +877,11 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
           data: themeData(),
           child: _ToolbarTheme.borderWrapper(
               context,
-              // Waldlust(DSK-07): 가로 툴바에서만 버튼 아래 이름을 보이고, 이름 없는 버튼도
-              // 알약 윗선이 맞게 위로 붙인다(부록 A-10).
-              _WaldToolbarLabels(
+              WaldToolbarLabels(
                 show: isHorizontal,
                 child: Flex(
                   direction: innerAxis,
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: isHorizontal
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.center,
                   children: [
                     spacer,
                     ...toolbarItems,
@@ -916,37 +893,42 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         ),
       ),
     );
-    final handle = _buildDraggableCollapse(context, edge, isHorizontal);
-    // The handle hangs off the interior face of the toolbar (away from the
-    // docked edge), centered along that face by the Flex's default cross-axis
-    // alignment, so the icons themselves sit flush against the docked edge.
-    final children = (edge == _ToolbarEdge.top || edge == _ToolbarEdge.left)
-        ? [toolbarMaterial, handle]
-        : [handle, toolbarMaterial];
-    return Flex(
-      direction: outerAxis,
-      mainAxisSize: MainAxisSize.min,
-      children: children,
-    );
+  }
+
+  // Waldlust(DSK-07): 막대 바깥 손잡이에 있던 전체 화면·최소화·접기.
+  List<Widget> _waldWindowButtons(_ToolbarEdge edge) {
+    Widget button(IconData icon, String label, VoidCallback onPressed,
+            {String? tooltip}) =>
+        _IconMenuButton(
+          icon: waldIconBox(icon, box: WaldToolbar.iconBox),
+          tooltip: tooltip ?? label,
+          label: label,
+          onPressed: onPressed,
+          color: _ToolbarTheme.pillColor,
+          hoverColor: _ToolbarTheme.hoverPillColor,
+        );
+    final fullscreen = stateGlobal.fullscreen;
+    return [
+      Obx(() => fullscreen.isTrue
+          ? button(waldIcon(Icons.fullscreen_exit), 'wald-toolbar-windowed',
+              () => _setFullscreen(false),
+              tooltip: 'Exit Fullscreen')
+          : button(waldIcon(Icons.fullscreen), 'Fullscreen',
+              () => _setFullscreen(true))),
+      if (!isMacOS && !isWebDesktop)
+        Obx(() => fullscreen.isTrue
+            ? button(waldIcon(Icons.remove), 'Minimize', _minimize)
+            : const Offstage()),
+      button(_toolbarCollapseIcon(edge, false), 'wald-toolbar-collapse',
+          () => widget.state.switchCollapse(widget.ffi.sessionId),
+          tooltip: 'Hide Toolbar'),
+    ];
   }
 
   ThemeData themeData() {
     return Theme.of(context).copyWith(
-      menuButtonTheme: MenuButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: MaterialStatePropertyAll(Size(64, 32)),
-          textStyle: MaterialStatePropertyAll(
-            TextStyle(fontWeight: FontWeight.normal),
-          ),
-          shape: MaterialStatePropertyAll(RoundedRectangleBorder(
-              borderRadius:
-                  BorderRadius.circular(_ToolbarTheme.menuButtonBorderRadius))),
-        ),
-      ),
-      dividerTheme: DividerThemeData(
-        space: _ToolbarTheme.dividerSpaceToAction,
-        color: _ToolbarTheme.dividerColor(context),
-      ),
+      menuButtonTheme: MenuButtonThemeData(style: WaldToolbar.menuItemStyle()),
+      dividerTheme: WaldToolbar.menuDivider,
       menuBarTheme: MenuBarThemeData(
           style: MenuStyle(
         padding: MaterialStatePropertyAll(EdgeInsets.zero),
@@ -967,7 +949,8 @@ class _PinMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(
       () => _IconMenuButton(
-        assetName: state.pin ? "assets/pinned.svg" : "assets/unpinned.svg",
+        // Waldlust(DSK-07): 켜짐은 바탕색으로 보인다 — 꺼짐에 사선 핀을 쓰면 '고정 해제' 버튼으로 읽힌다.
+        assetName: "assets/pinned.svg",
         tooltip: state.pin ? 'Unpin Toolbar' : 'Pin Toolbar',
         label: 'Pin',
         onPressed: state.switchPin,
@@ -1057,24 +1040,24 @@ class _MainMonitorSwitchButton extends StatelessWidget {
         hoverColor: _ToolbarTheme.hoverPillColor,
         onPressed: cycle.next,
         icon: SizedBox(
-          width: _ToolbarTheme.buttonSize,
-          height: _ToolbarTheme.buttonSize,
+          width: WaldToolbar.iconBox,
+          height: WaldToolbar.iconBox,
           child: Stack(
             alignment: const Alignment(0, -0.125),
             children: [
               SvgPicture.asset(
                 'assets/display_switcher.svg',
-                colorFilter:
-                    const ColorFilter.mode(Colors.white, BlendMode.srcIn),
-                width: _ToolbarTheme.buttonSize,
-                height: _ToolbarTheme.buttonSize,
+                colorFilter: const ColorFilter.mode(
+                    WaldPalette.neutral900, BlendMode.srcIn),
+                width: WaldToolbar.iconBox,
+                height: WaldToolbar.iconBox,
               ),
               Text(
                 label,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  color: Colors.black,
-                  fontSize: 11,
+                  color: Colors.white,
+                  fontSize: 9,
                   height: 1,
                   fontWeight: FontWeight.bold,
                 ),
@@ -1121,9 +1104,9 @@ class _MonitorMenu extends StatelessWidget {
 
   Widget buildMonitorMenu(BuildContext context) {
     final width = SimpleWrapper<double>(0);
-    // Waldlust(DSK-07): 지금 보는 모니터 = 흰 채움·검은 숫자, 나머지 = 회색 테두리(부록 A-70).
+    // Waldlust(DSK-07): 지금 보는 모니터 = 검은 채움·흰 숫자, 나머지 = 회색 테두리(부록 A-70, 밝은 막대에서 뒤집음).
     final monitorsIcon = globalMonitorsWidget(
-        width, WaldPalette.neutral900, WaldPalette.white);
+        width, WaldPalette.white, WaldPalette.neutral900);
     return _IconSubmenuButton(
         tooltip: 'Select Monitor',
         label: 'Monitor',
@@ -1212,7 +1195,7 @@ class _MonitorMenu extends StatelessWidget {
         child: Text(translate('Show displays as individual windows')));
   }
 
-  // Waldlust(DSK-07): 지금 보는 모니터 = 흰 채움·검은 숫자, 나머지 = 회색 테두리·회색 숫자(부록 A-70).
+  // Waldlust(DSK-07): 지금 보는 모니터 = 흰 채움·검은 숫자(버튼 바탕이 검정), 나머지 = 회색 테두리·회색 숫자(부록 A-70).
   buildOneMonitorButton(i, curDisplay) {
     final active = i == curDisplay;
     return Container(
@@ -1228,7 +1211,7 @@ class _MonitorMenu extends StatelessWidget {
       child: Text(
         '${i + 1}',
         style: TextStyle(
-          color: active ? WaldPalette.neutral900 : WaldPalette.neutral400,
+          color: active ? WaldPalette.neutral900 : WaldPalette.neutral500,
           fontSize: 12,
           fontWeight: FontWeight.bold,
         ),
@@ -1247,8 +1230,12 @@ class _MonitorMenu extends StatelessWidget {
           final width = SimpleWrapper<double>(0);
           Widget? monitorsIcon;
           if (isAllMonitors) {
-            monitorsIcon = globalMonitorsWidget(
-                width, WaldPalette.neutral900, WaldPalette.white);
+            // '모두 보기'가 켜지면 버튼 바탕이 검정이라 그림은 흰 채움이다.
+            monitorsIcon = i == display.value
+                ? globalMonitorsWidget(
+                    width, WaldPalette.neutral900, WaldPalette.white)
+                : globalMonitorsWidget(
+                    width, WaldPalette.white, WaldPalette.neutral900);
           }
           return _IconMenuButton(
             tooltip: isMulti
@@ -1297,9 +1284,9 @@ class _MonitorMenu extends StatelessWidget {
         return Offstage();
       }
 
-      final scale = _ToolbarTheme.buttonSize / rect.height * 0.75;
+      final scale = WaldToolbar.iconBox / rect.height * 0.9;
       final height = rect.height * scale;
-      final startY = (_ToolbarTheme.buttonSize - height) * 0.5;
+      final startY = (WaldToolbar.iconBox - height) * 0.5;
       final startX = startY;
 
       final children = <Widget>[];
@@ -1331,7 +1318,7 @@ class _MonitorMenu extends StatelessWidget {
                 child: Text(
               '${i + 1}',
               style: TextStyle(
-                color: active ? activeTextColor : WaldPalette.neutral400,
+                color: active ? activeTextColor : WaldPalette.neutral500,
                 fontSize: fontSize,
                 fontWeight: FontWeight.bold,
               ),
@@ -1352,7 +1339,7 @@ class _MonitorMenu extends StatelessWidget {
     return Stack(
       alignment: Alignment.center,
       children: [
-        SizedBox(height: _ToolbarTheme.buttonSize),
+        SizedBox(height: WaldToolbar.iconBox),
         getMonitors(),
       ],
     );
@@ -1395,7 +1382,8 @@ class _ControlMenu extends StatelessWidget {
         color: _ToolbarTheme.pillColor,
         hoverColor: _ToolbarTheme.hoverPillColor,
         ffi: ffi,
-        menuChildrenGetter: (_) => toolbarControls(context, id, ffi).map((e) {
+        menuChildrenGetter: (_) =>
+            waldSortControls(toolbarControls(context, id, ffi)).map((e) {
               if (e.divider) {
                 return Divider();
               } else {
@@ -1403,6 +1391,7 @@ class _ControlMenu extends StatelessWidget {
                     child: e.child,
                     onPressed: e.onPressed,
                     ffi: ffi,
+                    icon: e.icon,
                     trailingIcon: e.trailingIcon);
               }
             }).toList());
@@ -1436,7 +1425,6 @@ class ScreenAdjustor {
                   child: Text(translate('Adjust Window')),
                   onPressed: () => doAdjustWindow(context),
                   ffi: ffi),
-              Divider(),
             ],
           );
         });
@@ -1610,8 +1598,10 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     _screenAdjustor.updateScreen();
     menuChildrenGetter(_IconSubmenuButtonState state) {
       final menuChildren = <Widget>[
-        _screenAdjustor.adjustWindow(context),
+        WaldToolbar.menuTitle('wald-menu-size'),
         viewStyle(customPercent: _customPercent),
+        _screenAdjustor.adjustWindow(context),
+        Divider(),
         scrollStyle(state, colorScheme),
         imageQuality(),
         codec(),
@@ -1681,15 +1671,16 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     return futureBuilder(
         future: toolbarViewStyle(context, widget.id, widget.ffi),
         hasData: (data) {
-          final v = data as List<TRadioMenu<String>>;
-          final bool isCustomSelected = v.isNotEmpty
-              ? v.first.groupValue == kRemoteViewStyleCustom
-              : false;
+          // Waldlust(DSK-07): 가장 많이 쓰는 '창에 맞춤'을 맨 위에 둔다.
+          final v = (data as List<TRadioMenu<String>>).toList()
+            ..sort((a, b) =>
+                (b.value == kRemoteViewStyleAdaptive ? 1 : 0) -
+                (a.value == kRemoteViewStyleAdaptive ? 1 : 0));
           return Column(children: [
             ...v.map((e) {
               final isCustom = e.value == kRemoteViewStyleCustom;
               final child =
-                  isCustom ? Text(translate('Scale custom')) : e.child;
+                  isCustom ? Text('${translate('Scale custom')}…') : e.child;
               // Whether the current selection is already custom
               final bool isGroupCustomSelected =
                   e.groupValue == kRemoteViewStyleCustom;
@@ -1712,8 +1703,6 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                   // When entering custom, keep submenu open to show the slider controls
                   closeOnActivate: !keepOpenForThisItem);
             }).toList(),
-            // Only show a divider when custom is NOT selected
-            if (!isCustomSelected) Divider(),
             _customControlsIfCustomSelected(
                 onChanged: (v) => customPercent.value = v),
           ]);
@@ -1827,6 +1816,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
           final v = data as List<TRadioMenu<String>>;
           return _SubmenuButton(
             ffi: widget.ffi,
+            value: _waldSelected(v),
             child: Text(translate('Image Quality')),
             menuChildren: v
                 .map((e) => RdoMenuButton<String>(
@@ -1849,6 +1839,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
 
           return _SubmenuButton(
               ffi: widget.ffi,
+              value: _waldSelected(v),
               child: Text(translate('Codec')),
               menuChildren: v
                   .map((e) => RdoMenuButton(
@@ -1981,7 +1972,6 @@ class _CustomScaleMenuControlsState
           ),
         ]),
       ),
-      Divider(),
     ]);
   }
 }
@@ -2403,18 +2393,39 @@ class _KeyboardMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     var ffiModel = Provider.of<FfiModel>(context);
     if (!ffiModel.keyboard) return Offstage();
-    toolbarToggles() {
-      final toggles = toolbarKeyboardToggles(ffi)
-          .map((e) => CkbMenuButton(
-              value: e.value,
-              onChanged: e.onChanged,
-              child: e.child,
-              ffi: ffi) as Widget)
-          .toList();
-      if (toggles.isNotEmpty) {
-        toggles.add(Divider());
-      }
-      return toggles;
+    toolbarToggles({required bool mouse}) => toolbarKeyboardToggles(ffi)
+        .where((e) => e.waldMouse == mouse)
+        .map((e) => CkbMenuButton(
+            value: e.value,
+            onChanged: e.onChanged,
+            child: e.child,
+            ffi: ffi) as Widget)
+        .toList();
+
+    // Waldlust(DSK-07): 자주 쓰는 것만 첫 화면에 두고 나머지는 '고급'·'기기 버튼'으로 넣는다.
+    submenu(String title, List<Widget> children) => _SubmenuButton(
+        ffi: ffi, child: Text(translate(title)), menuChildren: children);
+    menuChildren() {
+      final advanced = <Widget>[
+        localKeyboardType(),
+        inputSource(),
+        ...toolbarToggles(mouse: false),
+      ].where((e) => e is! Offstage).toList();
+      final deviceButtons = mobileActions();
+      return <Widget>[
+        keyboardMode(),
+        WaldToolbar.menuTitle('wald-menu-mouse'),
+        ...toolbarToggles(mouse: true),
+        ...mouseSpeed(),
+        Divider(),
+        viewMode(),
+        if ([kPeerPlatformWindows, kPeerPlatformMacOS, kPeerPlatformLinux]
+            .contains(pi.platform))
+          showMyCursor(),
+        if (advanced.isNotEmpty) submenu('wald-menu-advanced', advanced),
+        if (deviceButtons.isNotEmpty)
+          submenu('wald-menu-device-buttons', deviceButtons),
+      ];
     }
 
     return _IconSubmenuButton(
@@ -2424,20 +2435,7 @@ class _KeyboardMenu extends StatelessWidget {
         ffi: ffi,
         color: _ToolbarTheme.pillColor,
         hoverColor: _ToolbarTheme.hoverPillColor,
-        menuChildrenGetter: (_) => [
-              keyboardMode(),
-              localKeyboardType(),
-              inputSource(),
-              Divider(),
-              viewMode(),
-              if ([kPeerPlatformWindows, kPeerPlatformMacOS, kPeerPlatformLinux]
-                  .contains(pi.platform))
-                showMyCursor(),
-              Divider(),
-              ...toolbarToggles(),
-              ...mouseSpeed(),
-              ...mobileActions(),
-            ]);
+        menuChildrenGetter: (_) => menuChildren());
   }
 
   mouseSpeed() {
@@ -2447,7 +2445,7 @@ class _KeyboardMenu extends StatelessWidget {
       if (ffi.ffiModel.keyboard) {
         final enabled = !ffi.ffiModel.viewOnly;
         final trackpad = MenuButton(
-          child: Text(translate('Trackpad speed')).paddingOnly(left: 26.0),
+          child: Text('${translate('Trackpad speed')}…'),
           onPressed: enabled ? () => trackpadSpeedDialog(sessionId, ffi) : null,
           ffi: ffi,
         );
@@ -2506,7 +2504,7 @@ class _KeyboardMenu extends StatelessWidget {
 
         var text = translate(mode.menu);
         if (mode.key == kKeyTranslateMode) {
-          text = '$text beta';
+          text = '$text (beta)';
         }
         list.add(RdoMenuButton<String>(
           child: Text(text),
@@ -2516,7 +2514,11 @@ class _KeyboardMenu extends StatelessWidget {
           ffi: ffi,
         ));
       }
-      return Column(children: list);
+      if (list.isEmpty) return const Offstage();
+      return Column(children: [
+        WaldToolbar.menuTitle('wald-menu-input-mode'),
+        ...list,
+      ]);
     });
   }
 
@@ -2527,11 +2529,11 @@ class _KeyboardMenu extends StatelessWidget {
     final enabled = !ffi.ffiModel.viewOnly;
     return Column(
       children: [
-        Divider(),
         MenuButton(
           child: Text(
               '${translate('Local keyboard type')}: ${KBLayoutType.value}'),
-          trailingIcon: Icon(waldIcon(Icons.settings)),
+          trailingIcon:
+              Icon(waldIcon(Icons.settings), size: WaldSize.iconSm),
           ffi: ffi,
           onPressed: enabled
               ? () => showKBLayoutTypeChooser(localPlatform, ffi.dialogManager)
@@ -2554,7 +2556,7 @@ class _KeyboardMenu extends StatelessWidget {
     if (supportedInputSourceList.length < 2) return Offstage();
     final inputSource = stateGlobal.getInputSource();
     final enabled = !ffi.ffiModel.viewOnly;
-    final children = <Widget>[Divider()];
+    final children = <Widget>[];
     children.addAll(supportedInputSourceList.map((e) {
       final d = e as List<dynamic>;
       return RdoMenuButton<String>(
@@ -2622,16 +2624,14 @@ class _KeyboardMenu extends StatelessWidget {
               }
             },
             ffi: ffi,
-            child: Text(translate('Show my cursor')))
-        .paddingOnly(left: 26.0);
+            child: Text(translate('Show my cursor')));
   }
 
-  mobileActions() {
+  List<Widget> mobileActions() {
     if (pi.platform != kPeerPlatformAndroid) return [];
     final enabled = versionCmp(pi.version, '1.2.7') >= 0;
     if (!enabled) return [];
     return [
-      Divider(),
       MenuButton(
           child: Text(translate('Back')),
           onPressed: () => ffi.inputModel.onMobileBack(),
@@ -2719,7 +2719,7 @@ class _ChatMenuState extends State<_ChatMenu> {
     Offset? initPos;
     if (renderBox != null) {
       final pos = renderBox.localToGlobal(Offset.zero);
-      initPos = Offset(pos.dx, pos.dy + _ToolbarTheme.dividerHeight);
+      initPos = Offset(pos.dx, pos.dy + renderBox.size.height + 6);
     }
     widget.ffi.chatModel
         .changeCurrentKey(MessageKey(widget.ffi.id, ChatModel.clientModeID));
@@ -2863,8 +2863,9 @@ class _CloseMenu extends StatelessWidget {
         }
         closeConnection(id: id);
       },
-      color: _ToolbarTheme.redColor,
-      hoverColor: _ToolbarTheme.hoverRedColor,
+      color: _ToolbarTheme.pillColor,
+      hoverColor: WaldPalette.red50,
+      foreground: _ToolbarTheme.redColor,
     );
   }
 }
@@ -2881,6 +2882,7 @@ class _IconMenuButton extends StatefulWidget {
   final bool topLevel;
   final double? width;
   final String? label;
+  final Color? foreground;
   const _IconMenuButton({
     Key? key,
     this.assetName,
@@ -2894,6 +2896,7 @@ class _IconMenuButton extends StatefulWidget {
     this.vMargin,
     this.topLevel = true,
     this.width,
+    this.foreground,
   }) : super(key: key);
 
   @override
@@ -2906,47 +2909,29 @@ class _IconMenuButtonState extends State<_IconMenuButton> {
   @override
   Widget build(BuildContext context) {
     assert(widget.assetName != null || widget.icon != null);
-    // Waldlust(DSK-07): 대응이 있으면 SVG 대신 같은 크기 상자 가운데의 Lucide 아이콘.
-    final lucide =
-        widget.assetName == null ? null : waldAssetIcon(widget.assetName!);
-    final icon = widget.icon ??
-        (lucide != null
-            ? waldIconBox(lucide,
-                box: _ToolbarTheme.buttonSize, color: Colors.white)
-            : SvgPicture.asset(
-                widget.assetName!,
-                colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn),
-                width: _ToolbarTheme.buttonSize,
-                height: _ToolbarTheme.buttonSize,
-              ));
-    final labeled = _waldLabelSize(context, widget.label, widget.width);
-    var button = SizedBox(
-      width: labeled?.width ?? widget.width ?? _ToolbarTheme.buttonSize,
-      height: labeled?.height ?? _ToolbarTheme.buttonSize,
+    final background = hover ? widget.hoverColor : widget.color;
+    final size = WaldToolbar.buttonSize(context,
+        label: widget.label, iconWidth: widget.width);
+    Widget button = SizedBox(
+      width: size.width,
+      height: size.height,
       child: MenuItemButton(
-          style: ButtonStyle(
-              backgroundColor: MaterialStatePropertyAll(Colors.transparent),
-              padding: MaterialStatePropertyAll(EdgeInsets.zero),
-              overlayColor: MaterialStatePropertyAll(Colors.transparent)),
+          style: _ToolbarTheme.defaultMenuButtonStyle,
           onHover: (value) => setState(() {
                 hover = value;
               }),
           onPressed: widget.onPressed,
-          child: Tooltip(
-            message: translate(widget.tooltip),
-            child: _waldWithLabel(
-                labeled,
-                widget.label,
-                Material(
-                    type: MaterialType.transparency,
-                    child: Ink(
-                        decoration: BoxDecoration(
-                          borderRadius:
-                              BorderRadius.circular(_ToolbarTheme.iconRadius),
-                          color: hover ? widget.hoverColor : widget.color,
-                        ),
-                        child: icon))),
-          )),
+          child: WaldToolbar.face(context,
+              size: size,
+              icon: widget.icon ??
+                  waldSvg(widget.assetName!,
+                      color: widget.foreground ?? WaldToolbar.on(background),
+                      width: WaldToolbar.iconBox,
+                      height: WaldToolbar.iconBox,
+                      iconSize: WaldSize.icon),
+              label: widget.label,
+              background: background,
+              foreground: widget.foreground)),
     ).marginSymmetric(
         horizontal: widget.hMargin ?? _ToolbarTheme.buttonHMargin,
         vertical: widget.vMargin ?? _ToolbarTheme.buttonVMargin);
@@ -2992,6 +2977,7 @@ class _IconSubmenuButton extends StatefulWidget {
 
 class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
   bool hover = false;
+  bool open = false;
 
   @override // discard @protected
   void setState(VoidCallback fn) {
@@ -3001,42 +2987,36 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
   @override
   Widget build(BuildContext context) {
     assert(widget.svg != null || widget.icon != null);
-    // Waldlust(DSK-07): 대응이 있으면 SVG 대신 같은 크기 상자 가운데의 Lucide 아이콘.
-    final lucide = widget.svg == null ? null : waldAssetIcon(widget.svg!);
-    final icon = widget.icon ??
-        (lucide != null
-            ? waldIconBox(lucide,
-                box: _ToolbarTheme.buttonSize, color: Colors.white)
-            : SvgPicture.asset(
-                widget.svg!,
-                colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn),
-                width: _ToolbarTheme.buttonSize,
-                height: _ToolbarTheme.buttonSize,
-              ));
-    final labeled = _waldLabelSize(context, widget.label, widget.width);
+    final background = hover || open ? widget.hoverColor : widget.color;
+    final size = WaldToolbar.buttonSize(context,
+        label: widget.label, iconWidth: widget.width);
     final button = SizedBox(
-        width: labeled?.width ?? widget.width ?? _ToolbarTheme.buttonSize,
-        height: labeled?.height ?? _ToolbarTheme.buttonSize,
+        width: size.width,
+        height: size.height,
         child: SubmenuButton(
-            menuStyle: _ToolbarTheme.defaultMenuStyle(context),
+            menuStyle: WaldToolbar.menuStyle(),
+            alignmentOffset: WaldToolbar.menuOffset(context),
             style: _ToolbarTheme.defaultMenuButtonStyle,
             onHover: (value) => setState(() {
                   hover = value;
                 }),
+            onOpen: () => setState(() => open = true),
+            onClose: () {
+              if (mounted) setState(() => open = false);
+            },
             child: Tooltip(
                 message: translate(widget.tooltip),
-                child: _waldWithLabel(
-                    labeled,
-                    widget.label,
-                    Material(
-                        type: MaterialType.transparency,
-                        child: Ink(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(
-                                  _ToolbarTheme.iconRadius),
-                              color: hover ? widget.hoverColor : widget.color,
-                            ),
-                            child: icon)))),
+                child: WaldToolbar.face(context,
+                    size: size,
+                    icon: widget.icon ??
+                        waldSvg(widget.svg!,
+                            color: WaldToolbar.on(background),
+                            width: WaldToolbar.iconBox,
+                            height: WaldToolbar.iconBox,
+                            iconSize: WaldSize.icon),
+                    label: widget.label,
+                    background: background,
+                    hasMenu: true)),
             menuChildren: widget
                 .menuChildrenGetter(this)
                 .map((e) => _buildPointerTrackWidget(e, widget.ffi))
@@ -3053,32 +3033,47 @@ class _SubmenuButton extends StatelessWidget {
   final List<Widget> menuChildren;
   final Widget? child;
   final FFI ffi;
+  // Waldlust(DSK-07): 줄 오른쪽에 보일 현재 값(예: 화질 '균형').
+  final Widget? value;
   const _SubmenuButton({
     Key? key,
     required this.menuChildren,
     required this.child,
     required this.ffi,
+    this.value,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    return SubmenuButton(
+    return _waldMenuLine(SubmenuButton(
       key: key,
       child: child,
+      leadingIcon: WaldToolbar.menuLeading(),
+      trailingIcon: WaldToolbar.menuValue(value),
       menuChildren:
           menuChildren.map((e) => _buildPointerTrackWidget(e, ffi)).toList(),
-      menuStyle: _ToolbarTheme.defaultMenuStyle(context),
-    );
+      menuStyle: WaldToolbar.menuStyle(minWidth: 180),
+    ));
   }
 }
+
+/// 메뉴 줄은 모두 메뉴 폭을 채운다 — 안 그러면 짧은 줄이 가운데로 몰려 글자 시작 위치가 어긋난다.
+Widget _waldMenuLine(Widget child) =>
+    SizedBox(width: double.infinity, child: child);
+
+/// 라디오 목록에서 지금 고른 항목의 이름.
+Widget? _waldSelected<T>(List<TRadioMenu<T>> items) =>
+    items.firstWhereOrNull((e) => e.value == e.groupValue)?.child;
 
 class MenuButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Widget? trailingIcon;
   final Widget? child;
   final FFI? ffi;
+  final IconData? icon;
   MenuButton(
       {Key? key,
+      this.icon,
       this.onPressed,
       this.trailingIcon,
       required this.child,
@@ -3087,7 +3082,7 @@ class MenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MenuItemButton(
+    return _waldMenuLine(MenuItemButton(
         key: key,
         onPressed: onPressed != null
             ? () {
@@ -3097,8 +3092,10 @@ class MenuButton extends StatelessWidget {
                 onPressed?.call();
               }
             : null,
+        leadingIcon:
+            WaldToolbar.menuLeading(icon: icon, enabled: onPressed != null),
         trailingIcon: trailingIcon,
-        child: child);
+        child: child));
   }
 }
 
@@ -3117,19 +3114,26 @@ class CkbMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CheckboxMenuButton(
-      key: key,
-      value: value,
-      child: child,
-      onChanged: onChanged != null
-          ? (bool? value) {
-              if (ffi != null) {
-                _menuDismissCallback(ffi!);
+    // Waldlust(DSK-07): 체크 상자 대신 켜진 줄 오른쪽에 ✓. 글자 시작 위치가 다른 줄과 같다.
+    final on = value == true;
+    return _waldMenuLine(MergeSemantics(
+        child: Semantics(
+      checked: on,
+      child: MenuItemButton(
+        key: key,
+        leadingIcon: WaldToolbar.menuLeading(),
+        trailingIcon: WaldToolbar.menuCheck(on, enabled: onChanged != null),
+        child: child,
+        onPressed: onChanged != null
+            ? () {
+                if (ffi != null) {
+                  _menuDismissCallback(ffi!);
+                }
+                onChanged?.call(!on);
               }
-              onChanged?.call(value);
-            }
-          : null,
-    );
+            : null,
+      ),
+    )));
   }
 }
 
@@ -3153,20 +3157,28 @@ class RdoMenuButton<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RadioMenuButton(
-      value: value,
-      groupValue: groupValue,
-      child: child,
-      closeOnActivate: closeOnActivate,
-      onChanged: onChanged != null
-          ? (T? value) {
-              if (ffi != null && closeOnActivate) {
-                _menuDismissCallback(ffi!);
+    // Waldlust(DSK-07): 라디오 대신 고른 줄 오른쪽에 ✓.
+    final on = value == groupValue;
+    return _waldMenuLine(MergeSemantics(
+        child: Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: on,
+      child: MenuItemButton(
+        leadingIcon: WaldToolbar.menuLeading(),
+        trailingIcon: WaldToolbar.menuCheck(on, enabled: onChanged != null),
+        child: child,
+        closeOnActivate: closeOnActivate,
+        // RadioMenuButton 처럼 이미 고른 줄을 눌러도 onChanged 를 부른다.
+        onPressed: onChanged != null
+            ? () {
+                if (ffi != null && closeOnActivate) {
+                  _menuDismissCallback(ffi!);
+                }
+                onChanged?.call(value);
               }
-              onChanged?.call(value);
-            }
-          : null,
-    );
+            : null,
+      ),
+    )));
   }
 }
 
@@ -3192,6 +3204,8 @@ class _DraggableShowHide extends StatefulWidget {
 
   final Function(bool) setFullscreen;
   final Function() setMinimize;
+  // Waldlust(DSK-07): 펼친 막대 안에서는 끄는 손잡이만 그린다.
+  final bool handleOnly;
 
   const _DraggableShowHide({
     Key? key,
@@ -3212,6 +3226,7 @@ class _DraggableShowHide extends StatefulWidget {
     required this.setFullscreen,
     required this.setMinimize,
     required this.borderRadius,
+    this.handleOnly = false,
   }) : super(key: key);
 
   @override
@@ -3399,10 +3414,10 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
           widget.isHorizontal
               ? waldIcon(Icons.drag_indicator)
               : waldIcon(Icons.drag_handle),
-          size: 20,
+          size: widget.handleOnly ? WaldSize.iconSm : 20,
           color: MyTheme.color(context).drag_indicator,
         ),
-        feedback: widget,
+        feedback: widget.handleOnly ? _waldDragFeedback(context) : widget,
         onDragStarted: () {
           widget.markDragEpoch();
           final pointerDown = _lastPointerDown;
@@ -3423,8 +3438,31 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
     );
   }
 
+  Widget _waldDragFeedback(BuildContext context) => Material(
+        elevation: _ToolbarTheme.elevation,
+        borderRadius: BorderRadius.circular(WaldToolbar.barRadius),
+        color: WaldPalette.white,
+        child: waldIconBox(
+            waldIcon(widget.isHorizontal
+                ? Icons.drag_indicator
+                : Icons.drag_handle),
+            box: 28,
+            size: WaldSize.iconSm,
+            color: MyTheme.color(context).drag_indicator),
+      );
+
   @override
   Widget build(BuildContext context) {
+    if (widget.handleOnly) {
+      return MouseRegion(
+        cursor: SystemMouseCursors.move,
+        child: SizedBox(
+          width: widget.isHorizontal ? 18 : 36,
+          height: widget.isHorizontal ? 46 : 18,
+          child: Center(child: _buildDraggable(context)),
+        ),
+      );
+    }
     final ButtonStyle buttonStyle = ButtonStyle(
       minimumSize: MaterialStateProperty.all(const Size(0, 0)),
       padding: MaterialStateProperty.all(EdgeInsets.zero),
@@ -3689,69 +3727,7 @@ class _MinimizedMonitorSwitchButton extends StatelessWidget {
   }
 }
 
-// Waldlust(DSK-07): 툴바 버튼 아래 이름(부록 A-10). 위·아래에 붙은 가로 툴바에서만 보인다
-// (세로 툴바는 길이가 너무 길어지고 모니터 메뉴가 돌아가 있어 지금처럼 아이콘만).
-class _WaldToolbarLabels extends InheritedWidget {
-  const _WaldToolbarLabels({required this.show, required super.child});
-
-  final bool show;
-
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_WaldToolbarLabels>()?.show ??
-      false;
-
-  @override
-  bool updateShouldNotify(_WaldToolbarLabels oldWidget) =>
-      oldWidget.show != show;
-}
-
-const double _kWaldLabelGap = 2;
-const double _kWaldLabelLineHeight = 14;
-const double _kWaldLabeledMinWidth = 44;
-const TextStyle _kWaldLabelStyle = TextStyle(
-  fontSize: 11,
-  height: _kWaldLabelLineHeight / 11,
-  leadingDistribution: TextLeadingDistribution.even,
-);
-
-/// 이름을 그릴 때의 버튼 크기(알약 32 + 간격 + 이름 한 줄). 이름이 없거나 세로 툴바면 null.
-Size? _waldLabelSize(BuildContext context, String? label, double? pillWidth) {
-  if (label == null || !_WaldToolbarLabels.of(context)) return null;
-  final painter = TextPainter(
-    text: TextSpan(
-        text: translate(label),
-        style: DefaultTextStyle.of(context).style.merge(_kWaldLabelStyle)),
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  var width = pillWidth ?? _ToolbarTheme.buttonSize;
-  if (width < _kWaldLabeledMinWidth) width = _kWaldLabeledMinWidth;
-  final textWidth = painter.width.ceilToDouble() + 8;
-  if (width < textWidth) width = textWidth;
-  return Size(
-      width, _ToolbarTheme.buttonSize + _kWaldLabelGap + _kWaldLabelLineHeight);
-}
-
-/// [pill] 아래에 이름을 붙인다. 누르는 영역·하위 메뉴 위치가 이름까지 포함된다.
-Widget _waldWithLabel(Size? size, String? label, Widget pill) {
-  if (size == null || label == null) return pill;
-  return SizedBox(
-    width: size.width,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        pill,
-        const SizedBox(height: _kWaldLabelGap),
-        Text(translate(label),
-            maxLines: 1, softWrap: false, style: _kWaldLabelStyle),
-      ],
-    ),
-  );
-}
-
-// Waldlust(DSK-07): 제어 메뉴 안 '파일 전송'(common/widgets/toolbar.dart `toolbarControls`)과
-// 같은 동작의 툴바 버튼. 아이콘은 주소록 카드의 파일 전송 버튼과 같다.
+// Waldlust(DSK-07): 툴바의 '파일 전송' 버튼. 아이콘은 주소록 카드의 파일 전송 버튼과 같다.
 class _WaldFileTransferButton extends StatelessWidget {
   final String id;
   final FFI ffi;
@@ -3762,7 +3738,7 @@ class _WaldFileTransferButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return _IconMenuButton(
       icon: waldIconBox(waldIcon(Icons.folder_outlined),
-          box: _ToolbarTheme.buttonSize, color: Colors.white),
+          box: WaldToolbar.iconBox),
       tooltip: 'Transfer file',
       label: 'Transfer file',
       onPressed: () => connect(context, id,

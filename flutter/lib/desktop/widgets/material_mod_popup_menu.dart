@@ -729,6 +729,11 @@ class _PopupMenuRouteLayout extends SingleChildLayoutDelegate {
         break;
     }
     //}
+    // Waldlust(DSK-07): 버튼에 맞춰 여는 메뉴(wald_menu.dart)는 left > right 로 오른쪽 맞춤을 알린다.
+    // 누른 지점에서 여는 메뉴는 left == right 라 그대로다.
+    if (position.left > position.right) {
+      x = size.width - position.right - childSize.width;
+    }
     final Offset wantedPosition = Offset(x, y);
     final Offset originCenter = position.toRect(Offset.zero & size).center;
     final Iterable<Rect> subScreens =

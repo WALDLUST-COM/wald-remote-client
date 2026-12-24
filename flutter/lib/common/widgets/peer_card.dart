@@ -2,7 +2,10 @@ import 'package:bot_toast/bot_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
+import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/wald_ab.dart';
+import 'package:flutter_hbb/common/widgets/wald_menu.dart';
+import 'package:flutter_hbb/common/widgets/wald_peer_row.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -133,7 +136,31 @@ class _PeerCardState extends State<_PeerCard>
       child: gestureDetector(
           child: Obx(() => peerCardUiType.value == PeerUiType.grid
               ? _buildPeerCard(context, peer, deco)
-              : _buildPeerTile(context, peer, deco))),
+              : peerCardUiType.value == PeerUiType.list
+                  ? _buildWaldRow(peer)
+                  : _buildPeerTile(context, peer, deco))),
+    );
+  }
+
+  // Waldlust(DSK-04): 목록형 한 줄(wald_peer_row.dart).
+  Widget _buildWaldRow(Peer peer) {
+    hideUsernameOnCard ??=
+        bind.mainGetBuildinOption(key: kHideUsernameOnCard) == 'Y';
+    final query = peerSearchText.value.trim();
+    return WaldPeerRow(
+      peer: peer,
+      subtitle: waldPeerSubtitle(peer, withBrand: query.isNotEmpty) ??
+          (hideUsernameOnCard == true
+              ? peer.hostname
+              : '${peer.username}${peer.username.isNotEmpty && peer.hostname.isNotEmpty ? '@' : ''}${peer.hostname}'),
+      note: _showNote(peer) ? peer.note : '',
+      passwordIcon: _shouldBuildPasswordIcon(peer),
+      hover: _hover,
+      query: query,
+      trailing: Provider.of<PeerTabModel>(context).multiSelectionMode
+          ? checkBoxOrActionMoreLandscape(peer, isTile: true)
+          : waldAbCardActions(context, peer, widget.tab, _actionMore(peer),
+              hover: isDesktop ? _hover : null, row: true),
     );
   }
 
@@ -459,14 +486,14 @@ class _PeerCardState extends State<_PeerCard>
     }
   }
 
-  Widget _actionMore(Peer peer) => Listener(
-      onPointerDown: (e) {
-        final x = e.position.dx;
-        final y = e.position.dy;
-        _menuPos = RelativeRect.fromLTRB(x, y, x, y);
-      },
-      onPointerUp: (_) => _showPeerMenu(peer.id),
-      child: build_more(context));
+  // Waldlust(DSK-07): 누른 지점이 아니라 버튼 아래에 연다(wald_menu.dart).
+  Widget _actionMore(Peer peer) => Builder(
+      builder: (button) => Listener(
+          onPointerUp: (_) async {
+            final items = await super.widget.popupMenuEntryBuilder(context);
+            if (button.mounted) await waldShowModMenu(button, items);
+          },
+          child: build_more(context)));
 
   bool _shouldBuildPasswordIcon(Peer peer) {
     if (gFFI.peerTabModel.currentTab != PeerTabIndex.ab.index) return false;
@@ -563,9 +590,7 @@ abstract class BasePeerCard extends StatelessWidget {
   MenuEntryBase<String> _connectAction(BuildContext context) {
     return _connectCommonAction(
       context,
-      (peer.alias.isEmpty
-          ? translate('Connect')
-          : '${translate('Connect')} ${peer.id}'),
+      translate('Connect'),
     );
   }
 
@@ -579,7 +604,9 @@ abstract class BasePeerCard extends StatelessWidget {
   }
 
   // Waldlust(DSK-12): 폰은 원격 제어·파일 전송만 쓴다(G-0) — 카드 메뉴에서 카메라 보기·터미널을 뺀다.
-  bool get _waldCameraTerminal => !isMobile;
+  // Android 기기에는 두 기능이 없어(업스트림 서버가 받지 않는다) 상대가 Android 여도 뺀다.
+  bool get _waldCameraTerminal =>
+      !isMobile && peer.platform != kPeerPlatformAndroid;
 
   @protected
   MenuEntryBase<String> _viewCameraAction(BuildContext context) {
@@ -1297,7 +1324,7 @@ class AddressBookPeerCard extends BasePeerCard {
     final text = names.join(', ');
     return MenuEntryButton<String>(
       childBuilder: (TextStyle? style) => Text(
-        translate('Exist in'),
+        translate('wald-exist-in-menu'),
         style: style,
       ),
       proc: () {
@@ -1495,15 +1522,13 @@ void _rdpDialog(String id) async {
 }
 
 Widget getOnline(double rightPadding, bool online) {
+  // Waldlust(DSK-07): 켜짐 초록 점, 꺼짐 빈 회색 고리(wald_ab.dart). 'Online'·'Offline' 은 한국어 번역이 없었다.
   return Tooltip(
-      message: translate(online ? 'Online' : 'Offline'),
+      message: translate(online ? 'Active' : 'Inactive'),
       waitDuration: const Duration(seconds: 1),
       child: Padding(
           padding: EdgeInsets.fromLTRB(0, 4, rightPadding, 4),
-          child: CircleAvatar(
-              radius: 3,
-              // Waldlust(DSK-07, 부록 A-17): 오프라인은 주황(kColorWarn) 대신 진한 빨강.
-              backgroundColor: online ? Colors.green : WaldPalette.red600)));
+          child: waldOnlineDot(online)));
 }
 
 Widget build_more(BuildContext context, {bool invert = false}) {

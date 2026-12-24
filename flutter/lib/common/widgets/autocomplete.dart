@@ -7,6 +7,7 @@ import '../../../models/platform_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
+import 'package:flutter_hbb/common/widgets/wald_ab.dart';
 
 @visibleForTesting
 List<Peer> mergeAutocompletePeers({
@@ -314,8 +315,8 @@ class AutocompletePeerTileState extends State<AutocompletePeerTile> {
                   children: [
                     Container(
                         decoration: BoxDecoration(
-                          color: str2color(
-                              '${widget.peer.id}${widget.peer.platform}', 0x7f),
+                          // Waldlust(DSK-04): 목록과 같은 OS 바탕색·그림(업스트림은 ID 로 만든 임의의 색).
+                          color: waldPlatformAvatarBg(widget.peer.platform),
                           borderRadius: BorderRadius.only(
                             topLeft: Radius.circular(tileRadius),
                             bottomLeft: Radius.circular(tileRadius),
@@ -326,8 +327,8 @@ class AutocompletePeerTileState extends State<AutocompletePeerTile> {
                         height: null,
                         child: Padding(
                             padding: EdgeInsets.all(6),
-                            child: getPlatformImage(widget.peer.platform,
-                                size: 30))),
+                            child: waldPlatformIcon(widget.peer.platform,
+                                size: 24))),
                     Expanded(
                       child: Container(
                           padding: EdgeInsets.only(left: 10),

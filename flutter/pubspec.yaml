@@ -154,6 +154,8 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/
+    # Waldlust(DSK-07): 글꼴 라이선스 전문을 설치본에도 넣는다(SIL OFL 1.1 — 사본마다 고지와 전문).
+    - assets/fonts/Pretendard-LICENSE.txt
 
   fonts:
     - family: GestureIcons
@@ -174,6 +176,15 @@ flutter:
     - family: More
       fonts:
         - asset: assets/more.ttf
+    # Waldlust(DSK-07): Windows·macOS 화면 글꼴(lib/common/wald_theme.dart waldFontFamily). SIL OFL 1.1 —
+    # assets/fonts/Pretendard-LICENSE.txt. Android APK 에는 넣지 않는다(android/app/build.gradle).
+    - family: Pretendard
+      fonts:
+        - asset: assets/fonts/Pretendard-Regular.otf
+        - asset: assets/fonts/Pretendard-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Pretendard-SemiBold.otf
+          weight: 600
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware.
