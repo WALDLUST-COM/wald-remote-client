@@ -185,6 +185,7 @@ final Map<IconData, IconData> kWaldLucideFor = {
   Icons.star_outline: LucideIcons.star300,
   Icons.light_mode: LucideIcons.sun300,
   Icons.switch_camera: LucideIcons.switchCamera300,
+  Icons.photo_camera_outlined: LucideIcons.camera300,
   Icons.tag: LucideIcons.tag300,
   Icons.tag_rounded: LucideIcons.tag300,
   Icons.delete: LucideIcons.trash2300,

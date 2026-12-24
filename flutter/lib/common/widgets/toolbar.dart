@@ -97,10 +97,13 @@ class TTextMenu {
   final VoidCallback? onPressed;
   Widget? trailingIcon;
   bool divider;
+  // Waldlust(DSK-07): 데스크탑 제어 메뉴 맨 위에 아이콘과 함께 두는 항목.
+  final IconData? icon;
   TTextMenu(
       {required this.child,
       required this.onPressed,
       this.trailingIcon,
+      this.icon,
       this.divider = false});
 
   Widget getChild() {
@@ -135,8 +138,13 @@ class TToggleMenu {
   final Widget child;
   final bool value;
   final ValueChanged<bool?>? onChanged;
+  // Waldlust(DSK-07): 데스크탑 키보드 메뉴의 '마우스' 묶음에 넣는 항목.
+  final bool waldMouse;
   TToggleMenu(
-      {required this.child, required this.value, required this.onChanged});
+      {required this.child,
+      required this.value,
+      required this.onChanged,
+      this.waldMouse = false});
 }
 
 handleOsPasswordEditIcon(
@@ -354,11 +362,19 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
     v.add(
       TTextMenu(
         child: Row(children: [
-          Text(translate(pi.isHeadless ? 'OS Account' : 'OS Password')),
+          Text(translate(
+              pi.isHeadless ? 'OS Account' : 'wald-os-password-input')),
         ]),
         trailingIcon: Transform.scale(
-          scale: (isDesktop || isWebDesktop) ? 0.8 : 1,
+          scale: 1,
           child: IconButton(
+            // Waldlust(DSK-07): 데스크탑 메뉴 줄(높이 32)에 맞춘 크기.
+            iconSize: isMobile ? null : WaldSize.iconSm,
+            padding: isMobile ? null : EdgeInsets.zero,
+            constraints: isMobile
+                ? null
+                : const BoxConstraints.tightFor(width: 24, height: 24),
+            splashRadius: isMobile ? null : 14,
             onPressed: () {
               if (isMobile && Navigator.canPop(context)) {
                 Navigator.pop(context);
@@ -452,25 +468,20 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
   // https://github.com/rustdesk/rustdesk/pull/9731
   // Does not work for connection established by "accept".
   connectWithToken(
-      {bool isFileTransfer = false,
-      bool isViewCamera = false,
+      {bool isViewCamera = false,
       bool isTcpTunneling = false,
       bool isTerminal = false}) {
     final connToken = bind.sessionGetConnToken(sessionId: ffi.sessionId);
     connect(context, id,
-        isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
         isTerminal: isTerminal,
         isTcpTunneling: isTcpTunneling,
         connToken: connToken);
   }
 
-  if (isDefaultConn && isDesktop) {
-    v.add(
-      TTextMenu(
-          child: Text(translate('Transfer file')),
-          onPressed: () => connectWithToken(isFileTransfer: true)),
-    );
+  // Waldlust(DSK-07): '파일 전송'은 툴바 버튼으로만 둔다(부록 A-85 — A-10 을 바꿨다). 카메라 보기는 Windows·Linux 만
+  // 응답하고 터미널은 Android 를 지원하지 않는다. Android 기기에는 쓸 수 없는 항목을 보이지 않는다.
+  if (isDefaultConn && isDesktop && pi.platform != kPeerPlatformAndroid) {
     v.add(
       TTextMenu(
           child: Text(translate('View camera')),
@@ -539,7 +550,10 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
     );
   }
   // insertLock
-  if (isDefaultConn && !ffiModel.viewOnly && ffi.ffiModel.keyboard) {
+  if (isDefaultConn &&
+      !ffiModel.viewOnly &&
+      ffi.ffiModel.keyboard &&
+      pi.platform != kPeerPlatformAndroid) {
     v.add(
       TTextMenu(
           child: Text(translate('Insert Lock')),
@@ -578,7 +592,8 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
   // refresh
   if (pi.version.isNotEmpty) {
     v.add(TTextMenu(
-      child: Text(translate('Refresh')),
+      icon: waldIcon(Icons.refresh),
+      child: Text(translate('wald-refresh-screen')),
       onPressed: () => sessionRefreshVideo(sessionId, pi),
     ));
   }
@@ -612,6 +627,7 @@ List<TTextMenu> toolbarControls(BuildContext context, String id, FFI ffi) {
         sessionId: sessionId, key: 'is_screenshot_supported', param: '');
     if ('true' == isScreenshotSupported) {
       v.add(TTextMenu(
+        icon: waldIcon(Icons.photo_camera_outlined),
         child: Text(ffi.ffiModel.timerScreenshot != null
             ? '${translate('Taking screenshot')} ...'
             : translate('Take screenshot')),
@@ -950,15 +966,16 @@ Future<List<TToggleMenu>> toolbarDisplayToggle(
     var value =
         bind.sessionGetToggleOptionSync(sessionId: sessionId, arg: option);
     if (ffiModel.viewOnly) value = true;
+    // Waldlust(DSK-07): '사용 안 함'을 켜는 대신 '공유'를 끈다. 저장하는 값(disable-clipboard)은 그대로다.
     v.add(TToggleMenu(
-        value: value,
+        value: !value,
         onChanged: enabled
             ? (value) {
                 if (value == null) return;
                 bind.sessionToggleOption(sessionId: sessionId, value: option);
               }
             : null,
-        child: Text(translate('Disable clipboard'))));
+        child: Text(translate('wald-share-clipboard'))));
   }
   // lock after session end
   if (isDefaultConn && ffiModel.keyboard && !ffiModel.isPeerAndroid) {
@@ -1220,6 +1237,7 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
     final enabled = !ffi.ffiModel.viewOnly;
     v.add(TToggleMenu(
         value: optionValue == 'Y',
+        waldMouse: true,
         onChanged: enabled ? onChanged : null,
         child: Text(translate('Reverse mouse wheel'))));
   }
@@ -1237,6 +1255,7 @@ List<TToggleMenu> toolbarKeyboardToggles(FFI ffi) {
     final enabled = !ffi.ffiModel.viewOnly;
     v.add(TToggleMenu(
         value: value,
+        waldMouse: true,
         onChanged: enabled ? onChanged : null,
         child: Text(translate('swap-left-right-mouse'))));
   }

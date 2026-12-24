@@ -11,6 +11,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/wald_icons.dart';
 import 'package:flutter_hbb/common/wald_theme.dart';
@@ -114,6 +115,8 @@ void main() async {
         ),
       )));
 
+  // 모바일 제어 막대의 위치 저장(앱에서는 main.dart 가 한다).
+  draggablePositions.load();
   WindowOptions windowOptions =
       getHiddenTitleBarWindowOptions(size: const Size(1280, 860));
   windowManager.waitUntilReadyToShow(windowOptions, () async {
