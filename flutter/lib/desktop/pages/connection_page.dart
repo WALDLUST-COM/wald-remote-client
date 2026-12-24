@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
@@ -269,8 +268,8 @@ class _ConnectionPageState extends State<ConnectionPage>
               children: [
                 Flexible(child: _buildRemoteIDTextField(context)),
               ],
-            ).marginOnly(top: 22),
-            SizedBox(height: 12),
+            ).marginOnly(top: 14),
+            SizedBox(height: 8),
             Divider().paddingOnly(right: 12),
             Expanded(child: PeerTabPage()),
           ],
@@ -296,20 +295,15 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   /// UI for the remote ID TextField.
   /// Search for a peer.
+  // Waldlust(DSK-04): 제목·입력 칸·버튼 세 줄이던 연결 카드를 한 줄로 낮췄다 — 기기 목록이 두세 대 더 보인다.
   Widget _buildRemoteIDTextField(BuildContext context) {
     var w = Container(
-      width: 320 + 20 * 2,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
-      decoration: BoxDecoration(
-          borderRadius: const BorderRadius.all(Radius.circular(13)),
-          border: Border.all(color: Theme.of(context).colorScheme.background)),
       child: Ink(
         child: Column(
           children: [
-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
             Row(
               children: [
-                Expanded(
+                Flexible(
                     child: RawAutocomplete<Peer>(
                   optionsBuilder: (TextEditingValue textEditingValue) {
                     if (textEditingValue.text == '') {
@@ -373,10 +367,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                           enableSuggestions: false,
                           keyboardType: TextInputType.visiblePassword,
                           focusNode: fieldFocusNode,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            height: 1.4,
-                          ),
+                          style: const TextStyle(fontSize: 15),
+                          textAlignVertical: TextAlignVertical.center,
                           maxLines: 1,
                           cursorColor:
                               Theme.of(context).textTheme.titleLarge?.color,
@@ -386,8 +378,15 @@ class _ConnectionPageState extends State<ConnectionPage>
                               hintText: _idInputFocused.value
                                   ? null
                                   : translate('Enter Remote ID'),
+                              hintStyle: const TextStyle(
+                                  fontSize: 14, color: WaldPalette.neutral400),
+                              constraints: const BoxConstraints(
+                                  maxWidth: 230,
+                                  minHeight: 34,
+                                  maxHeight: 34),
+                              // 데스크탑 압축 밀도가 위아래로 4씩 줄여 테두리 높이가 옆 버튼(34)과 같아진다.
                               contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 15, vertical: 13)),
+                                  horizontal: 12, vertical: 12)),
                           controller: fieldTextEditingController,
                           inputFormatters: [IDTextInputFormatter()],
                           onChanged: (v) {
@@ -466,28 +465,22 @@ class _ConnectionPageState extends State<ConnectionPage>
                     );
                   },
                 )),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 13.0),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                // Waldlust(DSK-07): 높이 32(테마 버튼과 같게), 라벨 줄 상자 고정.
-                // 부록 A-48: 두 버튼에 카드 버튼과 같은 아이콘을 달고, 업스트림 더보기 메뉴(파일 전송·카메라 보기·
-                // 터미널)는 없앤 뒤 파일 전송만 보조 버튼으로 꺼냈다.
+                const SizedBox(width: 8),
+                // Waldlust(DSK-07): 라벨 줄 상자 고정.
+                // 부록 A-48: 업스트림 더보기 메뉴(파일 전송·카메라 보기·터미널)는 없앤 뒤 파일 전송만 보조 버튼으로 꺼냈다.
                 SizedBox(
-                  height: WaldSize.buttonHeight,
-                  child: ElevatedButton.icon(
+                  height: 34,
+                  child: ElevatedButton(
                     onPressed: () {
                       onConnect();
                     },
-                    icon: Icon(waldIcon(Icons.screen_share_outlined)),
-                    label: Text(translate("Connect"),
+                    child: Text(translate("Connect"),
                         strutStyle: waldButtonStrut()),
                   ),
                 ),
                 const SizedBox(width: 8),
                 SizedBox(
-                  height: WaldSize.buttonHeight,
+                  height: 34,
                   child: OutlinedButton.icon(
                     onPressed: () {
                       onConnect(isFileTransfer: true);
@@ -497,7 +490,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                         strutStyle: waldButtonStrut()),
                   ),
                 ),
-              ]),
+              ],
             ),
           ],
         ),

@@ -9,6 +9,7 @@ import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/wald_ab.dart';
+import 'package:flutter_hbb/common/widgets/wald_ab_panel.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
@@ -94,7 +95,7 @@ class _AddressBookState extends State<AddressBook> {
                 child: Column(
                   // Waldlust(DSK-04): 드롭다운·태그 대신 브랜드 목록(맨 위 '전체').
                   children: waldAbBrandPanel
-                      ? [Expanded(child: WaldAbBrandList(isPortrait: false))]
+                      ? [const Expanded(child: WaldAbBrandPanel())]
                       : [
                     _buildAbDropdown(),
                     _buildTagHeader().marginOnly(
@@ -146,7 +147,7 @@ class _AddressBookState extends State<AddressBook> {
                   mainAxisSize: MainAxisSize.min,
                   // Waldlust(DSK-04): 드롭다운·태그 대신 브랜드 목록(맨 위 '전체').
                   children: waldAbBrandPanel
-                      ? [WaldAbBrandList(isPortrait: true)]
+                      ? [const WaldAbBrandList()]
                       : [
                     _buildAbDropdown(),
                     _buildTagHeader().marginOnly(left: 8.0, right: 0),

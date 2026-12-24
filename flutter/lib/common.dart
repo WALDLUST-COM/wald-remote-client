@@ -1829,7 +1829,11 @@ bool waldIdMatches(String id, String query) {
 }
 
 Future<bool> matchPeer(
-    String searchText, Peer peer, PeerTabIndex peerTabIndex) async {
+        String searchText, Peer peer, PeerTabIndex peerTabIndex) async =>
+    waldMatchPeer(searchText, peer, peerTabIndex);
+
+/// 개수 칩(wald_ab_panel.dart)도 목록과 같은 기준으로 세도록 동기 함수로 둔다.
+bool waldMatchPeer(String searchText, Peer peer, PeerTabIndex peerTabIndex) {
   if (searchText.isEmpty) {
     return true;
   }
@@ -1841,6 +1845,11 @@ Future<bool> matchPeer(
     return true;
   }
   if (peer.alias.toLowerCase().contains(searchText)) {
+    return true;
+  }
+  // Waldlust(DSK-04): 어드민 브랜드·디바이스 이름으로도 찾는다.
+  if ((peer.waldBrand ?? '').toLowerCase().contains(searchText) ||
+      (peer.waldDevice ?? '').toLowerCase().contains(searchText)) {
     return true;
   }
   if (peerTabShowNote(peerTabIndex) &&

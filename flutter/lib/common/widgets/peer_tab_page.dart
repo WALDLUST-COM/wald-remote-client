@@ -10,6 +10,8 @@ import 'package:flutter_hbb/common/widgets/my_group.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/peer_card.dart';
 import 'package:flutter_hbb/common/widgets/wald_ab.dart';
+import 'package:flutter_hbb/common/widgets/wald_menu.dart';
+import 'package:flutter_hbb/common/widgets/wald_peer_search.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
@@ -113,7 +115,7 @@ class _PeerTabPageState extends State<PeerTabPage>
       textBaseline: TextBaseline.ideographic,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Obx(() => SizedBox(
+        LayoutBuilder(builder: (context, box) => Obx(() => SizedBox(
               height: 32,
               child: Container(
                 padding: stateGlobal.isPortrait.isTrue
@@ -129,11 +131,11 @@ class _PeerTabPageState extends State<PeerTabPage>
                     if (stateGlobal.isPortrait.isTrue)
                       ..._portraitRightActions(context)
                     else
-                      ..._landscapeRightActions(context)
+                      ..._landscapeRightActions(context, box.maxWidth)
                   ],
                 )),
               ),
-            ).paddingOnly(right: stateGlobal.isPortrait.isTrue ? 0 : 12)),
+            ).paddingOnly(right: stateGlobal.isPortrait.isTrue ? 0 : 12))),
         _createPeersView(),
       ],
     );
@@ -141,6 +143,9 @@ class _PeerTabPageState extends State<PeerTabPage>
 
   // Waldlust(DSK-07): 아이콘만으로는 탭을 알아보기 어려워 탭 이름을 아이콘 옆에 적는다.
   // 모든 이름이 들어가면 모두, 아니면 선택된 탭만, 그것도 안 되면 아이콘만 보인다(툴팁은 그대로).
+  double? get _tabIconSize =>
+      isDesktop || isWebDesktop ? WaldSize.icon : null;
+
   bool Function(int) _tabLabelVisible(
       BuildContext context, PeerTabModel model, double maxWidth) {
     final tabs = model.visibleEnabledOrderedIndexs;
@@ -158,7 +163,8 @@ class _PeerTabPageState extends State<PeerTabPage>
     }
 
     // 탭 하나의 아이콘 몫: 아이콘 + 안팎 좌우 여백 4씩(_createSwitchBar).
-    final iconsWidth = tabs.length * ((IconTheme.of(context).size ?? 24) + 16);
+    final iconsWidth = tabs.length *
+        ((_tabIconSize ?? IconTheme.of(context).size ?? 24) + 16);
     final labels = {for (final t in tabs) t: labelWidth(t)};
     if (iconsWidth + labels.values.fold(0.0, (a, b) => a + b) <= maxWidth) {
       return (_) => true;
@@ -208,7 +214,8 @@ class _PeerTabPageState extends State<PeerTabPage>
                             ? (selected ? decoBorder : deco)
                             : (selected ? decoBorder : null)),
                         child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(model.tabIcon(t), color: color),
+                          Icon(model.tabIcon(t),
+                              size: _tabIconSize, color: color),
                           if (showLabel(t))
                             Text(model.tabTooltip(t),
                                     maxLines: 1, style: TextStyle(color: color))
@@ -598,10 +605,15 @@ class _PeerTabPageState extends State<PeerTabPage>
         });
   }
 
-  List<Widget> _landscapeRightActions(BuildContext context) {
+  List<Widget> _landscapeRightActions(BuildContext context, double maxWidth) {
     final model = Provider.of<PeerTabModel>(context);
     return [
-      const PeerSearchBar().marginOnly(right: 13),
+      // Waldlust(DSK-04): 데스크탑은 검색 칸을 늘 보인다(창이 좁으면 탭 이름이 들어가게 줄인다).
+      if (isDesktop || isWebDesktop)
+        WaldPeerSearchField(width: (maxWidth * 0.28).clamp(150.0, 230.0))
+            .marginOnly(right: 8)
+      else
+        const PeerSearchBar().marginOnly(right: 13),
       _createRefresh(
           index: PeerTabIndex.ab, loading: gFFI.abModel.currentAbLoading),
       _createRefresh(
@@ -616,7 +628,10 @@ class _PeerTabPageState extends State<PeerTabPage>
       ),
       _createPeerViewTypeSwitch(context),
       Offstage(
-        offstage: model.currentTab == PeerTabIndex.recent.index,
+        // Waldlust(DSK-04): 주소록 탭은 개수 줄에 정렬 버튼이 있다(wald_ab_panel.dart).
+        offstage: model.currentTab == PeerTabIndex.recent.index ||
+            ((isDesktop || isWebDesktop) &&
+                model.currentTab == PeerTabIndex.ab.index),
         child: PeerSortDropdown(),
       ),
       // Waldlust(DSK-04, 부록 A-53): '태그 전환'은 브랜드 목록을 숨기기만 해서 뺐다 — 목록은 늘 보인다.
@@ -862,88 +877,43 @@ class PeerViewDropdown extends StatefulWidget {
 }
 
 class _PeerViewDropdownState extends State<PeerViewDropdown> {
+  static const _types = {
+    PeerUiType.grid: ('Big tiles', Icons.grid_view_rounded),
+    PeerUiType.tile: ('Small tiles', Icons.view_agenda_rounded),
+    PeerUiType.list: ('List', Icons.view_list_rounded),
+  };
+
+  // Waldlust(DSK-07): 아이콘만 있던 메뉴에 이름을 적고 버튼 아래에 연다(wald_menu.dart).
+  Future<void> _open(BuildContext button) async {
+    final v = await showMenu<PeerUiType>(
+      context: button,
+      position: waldMenuPosition(button),
+      items: _types.entries
+          .map((e) => waldCheckMenuItem(
+              value: e.key,
+              text: translate(e.value.$1),
+              icon: e.value.$2,
+              checked: e.key == peerCardUiType.value,
+              enabled: !isOptionFixed(kOptionPeerCardUiType)))
+          .toList(),
+    );
+    if (v == null) return;
+    peerCardUiType.value = v;
+    if (mounted) setState(() {});
+    await bind.setLocalFlutterOption(
+      k: kOptionPeerCardUiType,
+      v: peerCardUiType.value.index.toString(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final List<PeerUiType> types = [
-      PeerUiType.grid,
-      PeerUiType.tile,
-      PeerUiType.list
-    ];
-    final style = TextStyle(
-        color: Theme.of(context).textTheme.titleLarge?.color,
-        fontSize: MenuConfig.fontSize,
-        fontWeight: FontWeight.normal);
-    List<PopupMenuEntry> items = List.empty(growable: true);
-    items.add(PopupMenuItem(
-        height: 36,
-        enabled: false,
-        child: Text(translate("Change view"), style: style)));
-    for (var e in PeerUiType.values) {
-      items.add(PopupMenuItem(
-          height: 36,
-          child: Obx(() => Center(
-                child: SizedBox(
-                  height: 36,
-                  child: getRadio<PeerUiType>(
-                      Tooltip(
-                          message: translate(types.indexOf(e) == 0
-                              ? 'Big tiles'
-                              : types.indexOf(e) == 1
-                                  ? 'Small tiles'
-                                  : 'List'),
-                          child: Icon(
-                            e == PeerUiType.grid
-                                ? waldIcon(Icons.grid_view_rounded)
-                                : e == PeerUiType.list
-                                    ? waldIcon(Icons.view_list_rounded)
-                                    : waldIcon(Icons.view_agenda_rounded),
-                            size: 18,
-                          )),
-                      e,
-                      peerCardUiType.value,
-                      dense: true,
-                      isOptionFixed(kOptionPeerCardUiType)
-                          ? null
-                          : (PeerUiType? v) async {
-                              if (v != null) {
-                                peerCardUiType.value = v;
-                                setState(() {});
-                                await bind.setLocalFlutterOption(
-                                  k: kOptionPeerCardUiType,
-                                  v: peerCardUiType.value.index.toString(),
-                                );
-                                if (Navigator.canPop(context)) {
-                                  Navigator.pop(context);
-                                }
-                              }
-                            }),
-                ),
-              ))));
-    }
-
-    var menuPos = RelativeRect.fromLTRB(0, 0, 0, 0);
-    return _hoverAction(
-        context: context,
-        toolTip: translate('Change view'),
-        child: Icon(
-          peerCardUiType.value == PeerUiType.grid
-              ? waldIcon(Icons.grid_view_rounded)
-              : peerCardUiType.value == PeerUiType.list
-                  ? waldIcon(Icons.view_list_rounded)
-                  : waldIcon(Icons.view_agenda_rounded),
-          size: 18,
-        ),
-        onTapDown: (details) {
-          final x = details.globalPosition.dx;
-          final y = details.globalPosition.dy;
-          menuPos = RelativeRect.fromLTRB(x, y, x, y);
-        },
-        onTap: () => showMenu(
-              context: context,
-              position: menuPos,
-              items: items,
-              elevation: 8,
-            ));
+    return Builder(
+        builder: (button) => _hoverAction(
+            context: button,
+            toolTip: translate('Change view'),
+            child: Icon(waldIcon(_types[peerCardUiType.value]!.$2), size: 18),
+            onTap: () => _open(button)));
   }
 }
 
@@ -955,72 +925,16 @@ class PeerSortDropdown extends StatefulWidget {
 }
 
 class _PeerSortDropdownState extends State<PeerSortDropdown> {
-  _PeerSortDropdownState() {
-    if (!PeerSortType.values.contains(peerSort.value)) {
-      _loadLocalOptions();
-    }
-  }
-
-  void _loadLocalOptions() {
-    peerSort.value = PeerSortType.remoteId;
-    bind.setLocalFlutterOption(
-      k: kOptionPeerSorting,
-      v: peerSort.value,
-    );
-  }
-
+  // Waldlust(DSK-07): 버튼 아래에 연다(wald_peer_search.dart).
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(
-        color: Theme.of(context).textTheme.titleLarge?.color,
-        fontSize: MenuConfig.fontSize,
-        fontWeight: FontWeight.normal);
-    List<PopupMenuEntry> items = List.empty(growable: true);
-    items.add(PopupMenuItem(
-        height: 36,
-        enabled: false,
-        child: Text(translate("Sort by"), style: style)));
-    for (var e in PeerSortType.values) {
-      items.add(PopupMenuItem(
-          height: 36,
-          child: Obx(() => Center(
-                child: SizedBox(
-                  height: 36,
-                  child: getRadio(
-                      Text(translate(e), style: style), e, peerSort.value,
-                      dense: true, (String? v) async {
-                    if (v != null) {
-                      peerSort.value = v;
-                      await bind.setLocalFlutterOption(
-                        k: kOptionPeerSorting,
-                        v: peerSort.value,
-                      );
-                    }
-                  }),
-                ),
-              ))));
-    }
-
-    var menuPos = RelativeRect.fromLTRB(0, 0, 0, 0);
-    return _hoverAction(
-      context: context,
-      toolTip: translate('Sort by'),
-      child: Icon(
-        waldIcon(Icons.sort_rounded),
-        size: 18,
-      ),
-      onTapDown: (details) {
-        final x = details.globalPosition.dx;
-        final y = details.globalPosition.dy;
-        menuPos = RelativeRect.fromLTRB(x, y, x, y);
-      },
-      onTap: () => showMenu(
-        context: context,
-        position: menuPos,
-        items: items,
-        elevation: 8,
-      ),
-    );
+    return Builder(
+        builder: (button) => _hoverAction(
+              context: button,
+              toolTip: translate('Sort by'),
+              child: Icon(waldIcon(Icons.sort_rounded), size: 18),
+              onTap: () => waldShowSortMenu(button),
+            ));
   }
 }
 
