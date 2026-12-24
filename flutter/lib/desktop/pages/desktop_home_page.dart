@@ -28,6 +28,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
+import '../widgets/wald_my_device.dart';
 import '../widgets/wald_update.dart';
 
 class DesktopHomePage extends StatefulWidget {
@@ -84,9 +85,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildLeftPane(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
+    // Waldlust(DSK-07): 양방향은 '내 기기'와 맨 아래 상태·고지 줄을 쓴다(widgets/wald_my_device.dart).
+    final waldPane = !isIncomingOnly && !isOutgoingOnly;
     final children = <Widget>[
       if (!isOutgoingOnly) buildPresetPasswordWarning(),
-      if (bind.isCustomClient())
+      if (bind.isCustomClient() && !waldPane)
         Align(
           alignment: Alignment.center,
           child: loadPowered(context),
@@ -95,9 +98,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         alignment: Alignment.center,
         child: loadLogo(),
       ),
-      buildTip(context),
-      if (!isOutgoingOnly) buildIDBoard(context),
-      if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (waldPane) const WaldMyDevice(),
+      if (!waldPane) buildTip(context),
+      if (isIncomingOnly) buildIDBoard(context),
+      if (isIncomingOnly) buildPasswordBoard(context),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -142,14 +146,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           children: [
             Column(
               children: [
-                SingleChildScrollView(
-                  controller: _leftPaneScrollController,
-                  child: Column(
-                    key: _childKey,
-                    children: children,
+                Flexible(
+                  flex: waldPane ? 1 : 0,
+                  fit: waldPane ? FlexFit.tight : FlexFit.loose,
+                  child: SingleChildScrollView(
+                    controller: _leftPaneScrollController,
+                    child: Column(
+                      key: _childKey,
+                      children: children,
+                    ),
                   ),
                 ),
-                Expanded(child: Container())
+                if (waldPane) const WaldMyDeviceFooter(),
+                if (!waldPane) Expanded(child: Container())
               ],
             ),
             if (isOutgoingOnly)

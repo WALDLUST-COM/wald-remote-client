@@ -2,8 +2,8 @@ lazy_static::lazy_static! {
 pub static ref T: std::collections::HashMap<&'static str, &'static str> =
     [
         ("Status", "상태"),
-        ("Your Desktop", "내 데스크탑"),
-        ("desk_tip", "이 ID와 비밀번호로 데스크탑에 액세스할 수 있습니다."),
+        ("Your Desktop", "내 기기"),
+        ("desk_tip", "이 ID와 비밀번호로 이 컴퓨터에 접속할 수 있습니다."),
         ("Password", "비밀번호"),
         ("Ready", "준비 완료"),
         ("Established", "연결됨"),

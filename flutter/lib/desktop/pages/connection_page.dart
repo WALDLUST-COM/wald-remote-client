@@ -17,10 +17,14 @@ import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
 
 class OnlineStatusWidget extends StatefulWidget {
-  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
+  const OnlineStatusWidget(
+      {Key? key, this.onSvcStatusChanged, this.waldPane = false})
       : super(key: key);
 
   final VoidCallback? onSvcStatusChanged;
+
+  /// Waldlust(DSK-07): 왼쪽 패널 맨 아래에 두 줄로 작게 보인다(desktop/widgets/wald_my_device.dart).
+  final bool waldPane;
 
   @override
   State<OnlineStatusWidget> createState() => _OnlineStatusWidgetState();
@@ -31,7 +35,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   final _svcStopped = Get.find<RxBool>(tag: 'stop-service');
   Timer? _updateTimer;
 
-  double get em => 14.0;
+  double get em => widget.waldPane ? 12.0 : 14.0;
   double? get height => bind.isIncomingOnly() ? null : em * 3;
 
   @override
@@ -66,23 +70,38 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
               .marginOnly(left: em),
         );
 
+    statusDot() => Container(
+          height: 8,
+          width: 8,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            // Waldlust(DSK-07): 어드민 톤 상태색(중지·연결 중 주황, 준비 초록, 오류 빨강).
+            color: _svcStopped.value ||
+                    stateGlobal.svcStatus.value == SvcStatus.connecting
+                ? WaldPalette.amber500
+                : (stateGlobal.svcStatus.value == SvcStatus.ready
+                    ? WaldPalette.green500
+                    : WaldPalette.red500),
+          ),
+        );
+
+    if (widget.waldPane) {
+      return Obx(() => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                statusDot().marginOnly(right: 7),
+                Expanded(child: _buildConnStatusMsg()),
+              ]),
+              startServiceWidget(),
+            ],
+          ));
+    }
+
     basicWidget() => Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              height: 8,
-              width: 8,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                // Waldlust(DSK-07): 어드민 톤 상태색(중지·연결 중 주황, 준비 초록, 오류 빨강).
-                color: _svcStopped.value ||
-                        stateGlobal.svcStatus.value == SvcStatus.connecting
-                    ? WaldPalette.amber500
-                    : (stateGlobal.svcStatus.value == SvcStatus.ready
-                        ? WaldPalette.green500
-                        : WaldPalette.red500),
-              ),
-            ).marginSymmetric(horizontal: em),
+            statusDot().marginSymmetric(horizontal: em),
             Container(
               width: isIncomingOnly ? 226 : null,
               child: _buildConnStatusMsg(),
@@ -258,7 +277,7 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   @override
   Widget build(BuildContext context) {
-    final isOutgoingOnly = bind.isOutgoingOnly();
+    // Waldlust(DSK-07): 맨 아래 상태 줄은 왼쪽 패널로 옮겼다(desktop/widgets/wald_my_device.dart).
     return Column(
       children: [
         Expanded(
@@ -274,8 +293,6 @@ class _ConnectionPageState extends State<ConnectionPage>
             Expanded(child: PeerTabPage()),
           ],
         ).paddingOnly(left: 12.0)),
-        if (!isOutgoingOnly) const Divider(height: 1),
-        if (!isOutgoingOnly) OnlineStatusWidget()
       ],
     );
   }

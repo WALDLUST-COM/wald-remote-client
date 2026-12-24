@@ -3904,7 +3904,7 @@ Color? disabledTextColor(BuildContext context, bool enabled) {
       : Theme.of(context).textTheme.titleLarge?.color?.withOpacity(0.6);
 }
 
-Widget loadPowered(BuildContext context) {
+Widget loadPowered(BuildContext context, {TextStyle? style}) {
   if (bind.mainGetBuildinOption(key: "hide-powered-by-me") == 'Y') {
     return SizedBox.shrink();
   }
@@ -3917,14 +3917,13 @@ Widget loadPowered(BuildContext context) {
         launchUrl(Uri.parse(kWaldOssUrl));
       },
       child: Opacity(
-          opacity: 0.5,
+          opacity: style == null ? 0.5 : 1,
           child: Text(
             translate("powered_by_me"),
             overflow: TextOverflow.clip,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(fontSize: 9, decoration: TextDecoration.underline),
+            style: style ??
+                Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 9, decoration: TextDecoration.underline),
           )),
     ),
   ).marginOnly(top: 6);
