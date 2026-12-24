@@ -446,6 +446,7 @@ class MyTheme {
     // https://stackoverflow.com/questions/77537315/after-upgrading-to-flutter-3-16-the-app-bar-background-color-button-size-and
     useMaterial3: false,
     brightness: Brightness.light,
+    fontFamily: waldFontFamily, // Waldlust(DSK-07)
     hoverColor: WaldPalette.neutral200,
     scaffoldBackgroundColor: Colors.white,
     dialogBackgroundColor: Colors.white,
@@ -553,6 +554,7 @@ class MyTheme {
   static ThemeData darkTheme = ThemeData(
     useMaterial3: false,
     brightness: Brightness.dark,
+    fontFamily: waldFontFamily, // Waldlust(DSK-07)
     hoverColor: WaldPalette.neutral800,
     scaffoldBackgroundColor: WaldPalette.neutral950,
     dialogBackgroundColor: WaldPalette.neutral950,

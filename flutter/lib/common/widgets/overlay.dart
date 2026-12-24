@@ -89,7 +89,6 @@ class DraggableChatWindow extends StatelessWidget {
               child: Text(
                 translate("Chat"),
                 style: const TextStyle(
-                    fontFamily: 'WorkSans',
                     fontWeight: FontWeight.bold,
                     fontSize: 20),
               )),
