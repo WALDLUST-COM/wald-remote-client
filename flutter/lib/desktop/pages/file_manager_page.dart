@@ -6,6 +6,7 @@ import 'package:extended_text/extended_text.dart';
 import 'package:flutter_hbb/common/wald_local_open.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/wald_ab.dart';
+import 'package:flutter_hbb/common/widgets/wald_menu.dart';
 import 'package:flutter_hbb/desktop/widgets/dragable_divider.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -14,8 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_breadcrumb/flutter_breadcrumb.dart';
 import 'package:flutter_hbb/desktop/widgets/list_search_action_listener.dart';
-import 'package:flutter_hbb/desktop/widgets/menu_button.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
+import 'package:flutter_hbb/desktop/widgets/wald_file_transfer.dart';
 import 'package:flutter_hbb/models/file_model.dart';
 import 'package:get/get.dart';
 import 'package:flutter_hbb/web/dummy.dart'
@@ -56,13 +57,12 @@ enum MouseFocusScope {
 @visibleForTesting
 bool waldFileManagerPreview = false;
 
-// Waldlust(DSK-07, 부록 A-36): 로컬·원격 목록 : 전송 목록 너비 몫. 전에는 3:3:2(전송 목록 25%) — 22% 로 줄여
-// 파일 목록에 너비를 준다.
-const int _kWaldFilePanelFlex = 7;
-const int _kWaldStatusFlex = 4;
-// 수정일(초까지, 12px·숫자 고정폭 약 116)·크기('1023.9 KB' 약 52 + 오른쪽 여백) 칸의 처음 너비. 남는 너비는 이름 칸.
-const double _kWaldModifiedColWidth = 128;
-const double _kWaldSizeColWidth = 72;
+// Waldlust(DSK-07): 수정일('12-23 10:52')·크기('1023.9 KB' 약 52 + 오른쪽 여백) 칸의 처음 너비. 남는 너비는 이름 칸.
+const double _kWaldModifiedColWidth = 88;
+const double _kWaldSizeColWidth = 76;
+// 창 가장자리·두 목록 사이의 여백.
+const double _kWaldPanelMargin = 16;
+const double _kWaldPanelGap = 12;
 
 class FileManagerPage extends StatefulWidget {
   FileManagerPage(
@@ -99,6 +99,8 @@ class _FileManagerPageState extends State<FileManagerPage>
   final _dropMaskVisible = false.obs; // TODO impl drop mask
   final _overlayKeyState = OverlayKeyState();
   final _uniqueKey = UniqueKey();
+  // Waldlust(DSK-07): 아래 전송 줄을 눌러 전체 목록을 펼쳤는지.
+  final _jobsExpanded = false.obs;
   // Waldlust(DSK-07): 내 파일 목록에 놓은 경로로 옮길 때 쓴다(부록 A-37).
   final _localViewKey = GlobalKey<_FileManagerViewState>();
 
@@ -184,19 +186,25 @@ class _FileManagerPageState extends State<FileManagerPage>
       OverlayEntry(builder: (_) {
         return willPopScope(Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          body: Row(
+          // Waldlust(DSK-07): 목록 두 개가 창을 반씩 쓰고, 전송 상태는 아래 한 줄로 전송이 있을 때만 보인다.
+          body: Column(
             children: [
-              if (!isWeb)
-                Flexible(
-                    flex: _kWaldFilePanelFlex,
-                    child: dropArea(FileManagerView(
-                        model.localController, _ffi, _mouseFocusScope,
-                        key: _localViewKey))),
-              Flexible(
-                  flex: _kWaldFilePanelFlex,
-                  child: dropArea(FileManagerView(
-                      model.remoteController, _ffi, _mouseFocusScope))),
-              Flexible(flex: _kWaldStatusFlex, child: statusList())
+              Expanded(
+                child: Row(
+                  children: [
+                    if (!isWeb)
+                      Expanded(
+                          child: dropArea(FileManagerView(
+                              model.localController, _ffi, _mouseFocusScope,
+                              peerId: widget.id, key: _localViewKey))),
+                    Expanded(
+                        child: dropArea(FileManagerView(
+                            model.remoteController, _ffi, _mouseFocusScope,
+                            peerId: widget.id))),
+                  ],
+                ),
+              ),
+              statusList(),
             ],
           ),
         ));
@@ -270,6 +278,7 @@ class _FileManagerPageState extends State<FileManagerPage>
 
     statusListView(List<JobProgress> jobs) => ListView.builder(
           controller: ScrollController(),
+          shrinkWrap: true,
           itemBuilder: (BuildContext context, int index) {
             final item = jobs[index];
             final status = item.getStatus();
@@ -283,7 +292,7 @@ class _FileManagerPageState extends State<FileManagerPage>
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         getIcon(item)
-                            .marginSymmetric(horizontal: 10, vertical: 12),
+                            .marginSymmetric(horizontal: 12, vertical: 8),
                         Expanded(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -340,42 +349,30 @@ class _FileManagerPageState extends State<FileManagerPage>
                                   lineHeight: 6,
                                 ).paddingOnly(top: 8),
                               ),
-                              _waldReceivedActions(item),
+                              _waldReceivedActions(item).marginOnly(top: 6),
                             ],
-                            // Waldlust(DSK-07): 진행 막대·열기 버튼으로 카드가 높아져도 파일명 위 여백이
-                            // 짧은 카드(오른쪽 버튼 높이 68 의 가운데)와 같게 위아래 15 를 둔다.
-                          ).paddingSymmetric(vertical: 15),
+                          ).paddingSymmetric(vertical: 9),
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            // Waldlust(DSK-07): 재개·삭제는 툴바와 같은 어두운 알약.
-                            Offstage(
-                              offstage: item.state != JobState.paused,
-                              child: MenuButton(
-                                tooltip: translate("Resume"),
-                                onPressed: () {
-                                  jobController.resumeJob(item.id);
-                                },
-                                child: waldSvg("assets/refresh.svg",
-                                    color: Colors.white),
-                                color: WaldPalette.neutral800,
-                                hoverColor: WaldPalette.neutral700,
-                              ),
-                            ),
-                            MenuButton(
-                              tooltip: translate("Delete"),
-                              child: waldSvg("assets/close.svg",
-                                  color: Colors.white),
+                            if (item.state == JobState.paused)
+                              WaldFileToolButton(
+                                tooltip: 'Resume',
+                                icon: waldIcon(Icons.play_arrow),
+                                onPressed: () =>
+                                    jobController.resumeJob(item.id),
+                              ).marginOnly(right: 4),
+                            WaldFileToolButton(
+                              tooltip: 'Delete',
+                              icon: waldIcon(Icons.close),
                               onPressed: () {
                                 jobController.jobTable.removeAt(index);
                                 jobController.cancelJob(item.id);
                               },
-                              color: WaldPalette.neutral800,
-                              hoverColor: WaldPalette.neutral700,
                             ),
                           ],
-                        ).marginAll(12),
+                        ).marginSymmetric(horizontal: 10),
                       ],
                     ),
                   ],
@@ -386,36 +383,43 @@ class _FileManagerPageState extends State<FileManagerPage>
           itemCount: jobController.jobTable.length,
         );
 
-    return PreferredSize(
-      preferredSize: const Size(200, double.infinity),
-      child: Container(
-          margin: const EdgeInsets.only(top: 16.0, bottom: 16.0, right: 16.0),
-          padding: const EdgeInsets.all(8.0),
-          child: Obx(
-            () => jobController.jobTable.isEmpty
-                ? generateCard(
-                    Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        // Waldlust(DSK-07, 부록 A-36): 빈 상태는 옅게(아이콘 n400·글자 n500, 1.2 배율 뺌).
-                        children: [
-                          waldSvg("assets/transfer.svg",
-                                  color: WaldPalette.neutral400,
-                                  height: 40,
-                                  iconSize: 32)
-                              .paddingOnly(bottom: 10),
-                          Text(
-                            translate("No transfers in progress"),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: WaldPalette.neutral500),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : statusListView(jobController.jobTable),
-          )),
-    );
+    return Obx(() {
+      final jobs = jobController.jobTable;
+      if (jobs.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+            _kWaldPanelMargin, 0, _kWaldPanelMargin, _kWaldPanelMargin),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_jobsExpanded.value)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: statusListView(jobs),
+              ),
+            WaldTransferBar(
+              jobs: jobs.toList(),
+              expanded: _jobsExpanded.value,
+              iconOf: getIcon,
+              nameOf: displayName,
+              colorOf: (job) => stateColor(job, text: true),
+              actionsOf: _waldReceivedActions,
+              onToggle: _jobsExpanded.toggle,
+              onResume: (job) => jobController.resumeJob(job.id),
+              onCancel: (job) {
+                jobController.jobTable.remove(job);
+                jobController.cancelJob(job.id);
+              },
+              onClear: () {
+                _jobsExpanded.value = false;
+                jobController.jobTable.removeWhere((job) =>
+                    job.state == JobState.done || job.state == JobState.error);
+              },
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   /// Waldlust(DSK-08): 받기가 끝난 항목의 [파일 열기]·[폴더 열기].
@@ -438,13 +442,15 @@ class _FileManagerPageState extends State<FileManagerPage>
     Widget button(IconData icon, String label, VoidCallback onPressed) =>
         OutlinedButton.icon(
           onPressed: onPressed,
-          style: const ButtonStyle(
-            padding:
-                WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-            minimumSize: WidgetStatePropertyAll(Size(0, 28)),
-            iconSize: WidgetStatePropertyAll(14),
+          style: ButtonStyle(
+            padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 10)),
+            minimumSize: const WidgetStatePropertyAll(Size(0, 26)),
+            iconSize: const WidgetStatePropertyAll(14),
             textStyle: WidgetStatePropertyAll(TextStyle(
-                fontSize: WaldSize.smallFont, fontWeight: FontWeight.w500)),
+                fontFamily: waldFontFamily,
+                fontSize: WaldSize.smallFont,
+                fontWeight: FontWeight.w500)),
           ),
           icon: Icon(waldIcon(icon)),
           label: Text(translate(label),
@@ -460,7 +466,7 @@ class _FileManagerPageState extends State<FileManagerPage>
         button(Icons.folder_open, 'Open folder',
             () => waldRevealLocalPath(job.to)),
       ],
-    ).marginOnly(top: 8);
+    );
   }
 
   void handleDragDone(DropDoneDetails details, bool isLocal) {
@@ -530,9 +536,10 @@ class FileManagerView extends StatefulWidget {
   final FileController controller;
   final FFI _ffi;
   final Rx<MouseFocusScope> _mouseFocusScope;
+  final String peerId;
 
   FileManagerView(this.controller, this._ffi, this._mouseFocusScope,
-      {super.key});
+      {super.key, required this.peerId});
 
   @override
   State<StatefulWidget> createState() => _FileManagerViewState();
@@ -586,9 +593,11 @@ class _FileManagerViewState extends State<FileManagerView> {
   @override
   Widget build(BuildContext context) {
     _handleColumnPorportions();
+    // 두 목록 사이는 [_kWaldPanelGap] 하나, 창 가장자리는 [_kWaldPanelMargin].
+    final left = isLocal || isWeb ? _kWaldPanelMargin : _kWaldPanelGap / 2;
+    final right = isLocal ? _kWaldPanelGap / 2 : _kWaldPanelMargin;
     return Container(
-      margin: const EdgeInsets.all(16.0),
-      padding: const EdgeInsets.all(8.0),
+      padding: EdgeInsets.fromLTRB(left, 14, right, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -622,14 +631,15 @@ class _FileManagerViewState extends State<FileManagerView> {
   // 시작해 창 너비 비율로 늘고 줄었다).
   void _handleColumnPorportions() {
     final windowWidthNow = MediaQuery.of(context).size.width;
-    final listShare = _kWaldFilePanelFlex /
-        ((isWeb ? 1 : 2) * _kWaldFilePanelFlex + _kWaldStatusFlex);
+    final listShare = isWeb ? 1.0 : 0.5;
     if (_windowWidthPrev == null) {
       _windowWidthPrev = windowWidthNow;
       final defaultColumnWidth = windowWidthNow * 0.115;
       _fileTransferMinimumWidth = defaultColumnWidth / 3;
-      // 목록 너비 = 패널 너비 − 바깥 여백 16·안쪽 여백 8(양쪽) − 카드 테두리 1(양쪽) − 칸 사이 2 × 2.
-      final listWidth = windowWidthNow * listShare - 54;
+      // 목록 너비 = 패널 너비 − 바깥 여백(16 + 사이 6) − 카드 테두리·안쪽 1(양쪽) − 칸 사이 2 × 2.
+      final listWidth = windowWidthNow * listShare -
+          (_kWaldPanelMargin + (isWeb ? _kWaldPanelMargin : _kWaldPanelGap / 2)) -
+          8;
       _modifiedColWidth.value = _kWaldModifiedColWidth;
       _sizeColWidth.value = _kWaldSizeColWidth;
       _nameColWidth.value = max(_fileTransferMinimumWidth,
@@ -656,409 +666,311 @@ class _FileManagerViewState extends State<FileManagerView> {
     }
   }
 
+  // Waldlust(DSK-07): 제목 줄(기기 이름·보내기 버튼)과 도구 한 줄. 전에는 도구가 세 줄이라 목록이 창 가운데서 시작했다.
+  // 자주 쓰지 않는 새로 고침·폴더 만들기·삭제는 ⋮ 메뉴로 옮겼다.
   Widget headTools() {
     var uploadButtonTapPosition = RelativeRect.fill;
     RxBool isUploadFolder =
         (bind.mainGetLocalOption(key: 'upload-folder-button') == 'Y').obs;
-    return Container(
-      child: Column(
-        children: [
-          // symbols
-          PreferredSize(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      // Waldlust(DSK-07, 부록 A-36): 배지 50 → 40, 제목 16·굵게.
-                      // Waldlust(DSK-07 — 부록 A-80): 검정 배지 + 흰 로고 대신 주소록 클라이언트 카드와 같은
-                      // OS 연한 바탕 + 진한 OS 색 로고(wald_ab.dart waldPlatformAvatarBg·waldPlatformIcon).
-                      FutureBuilder<String>(
-                          future: bind.sessionGetPlatform(
-                              sessionId: _ffi.sessionId, isRemote: !isLocal),
-                          builder: (context, snapshot) {
-                            final platform = snapshot.data ?? '';
-                            return Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  borderRadius:
-                                      BorderRadius.all(Radius.circular(8)),
-                                  color: waldPlatformAvatarBg(platform),
-                                ),
-                                padding: EdgeInsets.all(7.0),
-                                child: snapshot.hasData && platform.isNotEmpty
-                                    ? waldPlatformIcon(platform, size: 26)
-                                    : CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: WaldPalette.neutral500,
-                                      ));
-                          }),
-                      Text(
-                              isLocal
-                                  ? translate("Local Computer")
-                                  : translate("Remote Computer"),
-                              style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: WaldPalette.neutral900))
-                          .marginOnly(left: 10.0)
-                    ],
-                  ),
-                  preferredSize: Size(double.infinity, 70))
-              .paddingOnly(bottom: 15),
-          // buttons
-          Row(
-            children: [
-              Row(
-                children: [
-                  MenuButton(
-                    tooltip: translate('Back'),
-                    padding: EdgeInsets.only(
-                      right: 3,
-                    ),
-                    child: RotatedBox(
-                      quarterTurns: 2,
-                      child: waldSvg("assets/arrow.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                    ),
-                    color: Theme.of(context).cardColor,
-                    hoverColor: Theme.of(context).hoverColor,
-                    onPressed: () {
-                      selectedItems.clear();
-                      controller.goBack();
-                    },
-                  ),
-                  MenuButton(
-                    tooltip: translate('Parent directory'),
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: waldSvg("assets/arrow.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                    ),
-                    color: Theme.of(context).cardColor,
-                    hoverColor: Theme.of(context).hoverColor,
-                    onPressed: () {
-                      selectedItems.clear();
-                      controller.goToParentDirectory();
-                    },
-                  ),
-                ],
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3.0),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).cardColor,
-                      borderRadius: BorderRadius.all(
-                        Radius.circular(8.0),
+    return Column(
+      children: [
+        Row(
+          children: [
+            // Waldlust(DSK-07 — 부록 A-80): 주소록과 같은 OS 연한 바탕 + 진한 OS 색 로고.
+            FutureBuilder<String>(
+                future: bind.sessionGetPlatform(
+                    sessionId: _ffi.sessionId, isRemote: !isLocal),
+                builder: (context, snapshot) {
+                  final platform = snapshot.data ?? '';
+                  return Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(7),
+                        color: waldPlatformAvatarBg(platform),
                       ),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 2.5),
-                      child: GestureDetector(
-                        onTap: () {
-                          _locationStatus.value =
-                              _locationStatus.value == LocationStatus.bread
-                                  ? LocationStatus.pathLocation
-                                  : LocationStatus.bread;
-                          Future.delayed(Duration.zero, () {
-                            if (_locationStatus.value ==
-                                LocationStatus.pathLocation) {
-                              _locationNode.requestFocus();
-                            }
-                          });
-                        },
-                        child: Obx(
-                          () => Container(
-                            child: Row(
-                              children: [
-                                Expanded(
-                                    child: _locationStatus.value ==
-                                            LocationStatus.bread
-                                        ? buildBread()
-                                        : buildPathLocation()),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Obx(() {
-                switch (_locationStatus.value) {
-                  case LocationStatus.bread:
-                    return MenuButton(
-                      tooltip: translate('Search'),
-                      onPressed: () {
-                        _locationStatus.value = LocationStatus.fileSearchBar;
-                        Future.delayed(
-                            Duration.zero, () => _locationNode.requestFocus());
-                      },
-                      child: waldSvg("assets/search.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                      color: Theme.of(context).cardColor,
-                      hoverColor: Theme.of(context).hoverColor,
-                    );
-                  case LocationStatus.pathLocation:
-                    return MenuButton(
-                      onPressed: null,
-                      child: waldSvg("assets/close.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                      color: Theme.of(context).disabledColor,
-                      hoverColor: Theme.of(context).hoverColor,
-                    );
-                  case LocationStatus.fileSearchBar:
-                    return MenuButton(
-                      tooltip: translate('Clear'),
-                      onPressed: () {
-                        onSearchText("", isLocal);
-                        _locationStatus.value = LocationStatus.bread;
-                      },
-                      child: waldSvg("assets/close.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                      color: Theme.of(context).cardColor,
-                      hoverColor: Theme.of(context).hoverColor,
-                    );
-                }
-              }),
-              MenuButton(
-                tooltip: translate('Refresh File'),
-                padding: EdgeInsets.only(
-                  left: 3,
-                ),
-                onPressed: () {
-                  controller.refresh();
-                },
-                child: waldSvg("assets/refresh.svg",
-                    color: Theme.of(context).tabBarTheme.labelColor),
-                color: Theme.of(context).cardColor,
-                hoverColor: Theme.of(context).hoverColor,
-              ),
-            ],
-          ),
-          Row(
-            textDirection: isLocal ? TextDirection.ltr : TextDirection.rtl,
-            children: [
-              Expanded(
-                child: Row(
-                  mainAxisAlignment:
-                      isLocal ? MainAxisAlignment.start : MainAxisAlignment.end,
-                  children: [
-                    MenuButton(
-                      tooltip: translate('Home'),
-                      padding: EdgeInsets.only(
-                        right: 3,
-                      ),
-                      onPressed: () {
-                        controller.goToHomeDirectory();
-                      },
-                      child: waldSvg("assets/home.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                      color: Theme.of(context).cardColor,
-                      hoverColor: Theme.of(context).hoverColor,
-                    ),
-                    MenuButton(
-                      tooltip: translate('Create Folder'),
-                      onPressed: () {
-                        final name = TextEditingController();
-                        String? errorText;
-                        _ffi.dialogManager.show((setState, close, context) {
-                          name.addListener(() {
-                            if (errorText != null) {
-                              setState(() {
-                                errorText = null;
-                              });
-                            }
-                          });
-                          submit() {
-                            if (name.value.text.isNotEmpty) {
-                              if (!PathUtil.validName(name.value.text,
-                                  controller.options.value.isWindows)) {
-                                setState(() {
-                                  errorText = translate("Invalid folder name");
-                                });
-                                return;
-                              }
-                              controller.createDir(PathUtil.join(
-                                controller.directory.value.path,
-                                name.value.text,
-                                controller.options.value.isWindows,
-                              ));
-                              close();
-                            }
-                          }
-
-                          cancel() => close(false);
-                          return CustomAlertDialog(
-                            title: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                waldSvg("assets/folder_new.svg",
-                                    color: MyTheme.accent),
-                                Text(
-                                  translate("Create Folder"),
-                                ).paddingOnly(
-                                  left: 10,
-                                ),
-                              ],
-                            ),
-                            content: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TextFormField(
-                                  decoration: InputDecoration(
-                                    labelText: translate(
-                                      "Please enter the folder name",
-                                    ),
-                                    errorText: errorText,
-                                  ),
-                                  controller: name,
-                                  autofocus: true,
-                                ).workaroundFreezeLinuxMint(),
-                              ],
-                            ),
-                            actions: [
-                              dialogButton(
-                                "Cancel",
-                                icon: Icon(waldIcon(Icons.close_rounded)),
-                                onPressed: cancel,
-                                isOutline: true,
-                              ),
-                              dialogButton(
-                                "Ok",
-                                icon: Icon(waldIcon(Icons.done_rounded)),
-                                onPressed: submit,
-                              ),
-                            ],
-                            onSubmit: submit,
-                            onCancel: cancel,
-                          );
-                        });
-                      },
-                      child: waldSvg("assets/folder_new.svg",
-                          color: Theme.of(context).tabBarTheme.labelColor),
-                      color: Theme.of(context).cardColor,
-                      hoverColor: Theme.of(context).hoverColor,
-                    ),
-                    Obx(() => MenuButton(
-                          tooltip: translate('Delete'),
-                          onPressed: SelectedItems.valid(selectedItems.items)
-                              ? () async {
-                                  await (controller
-                                      .removeAction(selectedItems));
-                                  selectedItems.clear();
-                                }
-                              : null,
-                          child: waldSvg("assets/trash.svg",
-                              color: Theme.of(context).tabBarTheme.labelColor),
-                          color: Theme.of(context).cardColor,
-                          hoverColor: Theme.of(context).hoverColor,
-                        )),
-                    menu(isLocal: isLocal),
-                  ],
-                ),
-              ),
-              if (isWeb)
-                Obx(() => ElevatedButton.icon(
-                      style: ButtonStyle(
-                        padding: MaterialStateProperty.all<EdgeInsetsGeometry>(
-                            isLocal
-                                ? EdgeInsets.only(left: 10)
-                                : EdgeInsets.only(right: 10)),
-                        backgroundColor: MaterialStateProperty.all(
-                          selectedItems.items.isEmpty
-                              ? MyTheme.accent80
-                              : MyTheme.accent,
-                        ),
-                      ),
-                      onPressed: () =>
-                          {webselectFiles(is_folder: isUploadFolder.value)},
-                      label: InkWell(
-                        hoverColor: Colors.transparent,
-                        splashColor: Colors.transparent,
-                        highlightColor: Colors.transparent,
-                        focusColor: Colors.transparent,
-                        onTapDown: (e) {
-                          final x = e.globalPosition.dx;
-                          final y = e.globalPosition.dy;
-                          uploadButtonTapPosition =
-                              RelativeRect.fromLTRB(x, y, x, y);
-                        },
-                        onTap: () async {
-                          final value = await showMenu<bool>(
-                              context: context,
-                              position: uploadButtonTapPosition,
-                              items: [
-                                PopupMenuItem<bool>(
-                                  value: false,
-                                  child: Text(translate('Upload files')),
-                                ),
-                                PopupMenuItem<bool>(
-                                  value: true,
-                                  child: Text(translate('Upload folder')),
-                                ),
-                              ]);
-                          if (value != null) {
-                            isUploadFolder.value = value;
-                            bind.mainSetLocalOption(
-                                key: 'upload-folder-button',
-                                value: value ? 'Y' : '');
-                            webselectFiles(is_folder: value);
-                          }
-                        },
-                        child: Icon(waldIcon(Icons.arrow_drop_down)),
-                      ),
-                      icon: Text(
-                        translate(isUploadFolder.isTrue
-                            ? 'Upload folder'
-                            : 'Upload files'),
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          color: Colors.white,
-                        ),
-                      ).marginOnly(left: 8),
-                    )).marginOnly(left: 16),
-              // Waldlust(DSK-07): 테마 주요 버튼(색·비활성은 테마). 아이콘은 방향 화살표(→·←) 대신
-              // 전송 목록과 같은 업로드(보내기)·다운로드(받기) 아이콘을 라벨 앞에 둔다.
-              // 두 버튼 너비는 같게(최소 120, 'Receive'·'보내기'가 들어가는 너비).
+                      child: snapshot.hasData && platform.isNotEmpty
+                          ? waldPlatformIcon(platform, size: 18)
+                          : const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: WaldPalette.neutral500,
+                              )));
+                }),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                  isLocal
+                      ? translate('wald-ft-local')
+                      : waldPeerTitle(widget.peerId),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: WaldPalette.neutral900)),
+            ),
+            const SizedBox(width: 8),
+            if (isWeb)
               Obx(() => ElevatedButton.icon(
-                    style: const ButtonStyle(
-                        minimumSize: WidgetStatePropertyAll(
-                            Size(120, WaldSize.buttonHeight))),
-                    onPressed: SelectedItems.valid(selectedItems.items)
-                        ? () {
-                            final otherSideData =
-                                controller.getOtherSideDirectoryData();
-                            controller.sendFiles(selectedItems, otherSideData);
-                            selectedItems.clear();
-                          }
-                        : null,
-                    icon: !isLocal && isWeb
-                        ? Offstage()
-                        : Icon(
-                            waldIcon(isLocal ? Icons.upload : Icons.download)),
-                    label: Text(
-                      translate(isLocal
-                          ? 'Send'
-                          : isWeb
-                              ? 'Download'
-                              : 'Receive'),
-                      strutStyle: waldButtonStrut(),
+                    style: ButtonStyle(
+                      padding: MaterialStateProperty.all<EdgeInsetsGeometry>(
+                          isLocal
+                              ? EdgeInsets.only(left: 10)
+                              : EdgeInsets.only(right: 10)),
+                      backgroundColor: MaterialStateProperty.all(
+                        selectedItems.items.isEmpty
+                            ? MyTheme.accent80
+                            : MyTheme.accent,
+                      ),
                     ),
-                  )),
-            ],
-          ).marginOnly(top: 8.0)
-        ],
-      ),
+                    onPressed: () =>
+                        {webselectFiles(is_folder: isUploadFolder.value)},
+                    label: InkWell(
+                      hoverColor: Colors.transparent,
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                      focusColor: Colors.transparent,
+                      onTapDown: (e) {
+                        final x = e.globalPosition.dx;
+                        final y = e.globalPosition.dy;
+                        uploadButtonTapPosition =
+                            RelativeRect.fromLTRB(x, y, x, y);
+                      },
+                      onTap: () async {
+                        final value = await showMenu<bool>(
+                            context: context,
+                            position: uploadButtonTapPosition,
+                            items: [
+                              PopupMenuItem<bool>(
+                                value: false,
+                                child: Text(translate('Upload files')),
+                              ),
+                              PopupMenuItem<bool>(
+                                value: true,
+                                child: Text(translate('Upload folder')),
+                              ),
+                            ]);
+                        if (value != null) {
+                          isUploadFolder.value = value;
+                          bind.mainSetLocalOption(
+                              key: 'upload-folder-button',
+                              value: value ? 'Y' : '');
+                          webselectFiles(is_folder: value);
+                        }
+                      },
+                      child: Icon(waldIcon(Icons.arrow_drop_down)),
+                    ),
+                    icon: Text(
+                      translate(isUploadFolder.isTrue
+                          ? 'Upload folder'
+                          : 'Upload files'),
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: Colors.white,
+                      ),
+                    ).marginOnly(left: 8),
+                  )).marginOnly(left: 16),
+            Obx(() {
+              final count = selectedItems.items.where((e) => !e.isDrive).length;
+              return WaldSendButton(
+                isLocal: isLocal,
+                count: count,
+                onPressed: () {
+                  final otherSideData = controller.getOtherSideDirectoryData();
+                  controller.sendFiles(selectedItems, otherSideData);
+                  selectedItems.clear();
+                },
+              );
+            }),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            WaldFileToolButton(
+              tooltip: 'Parent directory',
+              icon: LucideIcons.arrowUp300,
+              onPressed: () {
+                selectedItems.clear();
+                controller.goToParentDirectory();
+              },
+            ),
+            const SizedBox(width: 5),
+            WaldFileToolButton(
+              tooltip: 'Home',
+              icon: waldIcon(Icons.home),
+              onPressed: () => controller.goToHomeDirectory(),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: GestureDetector(
+                onTap: () {
+                  _locationStatus.value =
+                      _locationStatus.value == LocationStatus.bread
+                          ? LocationStatus.pathLocation
+                          : LocationStatus.bread;
+                  Future.delayed(Duration.zero, () {
+                    if (_locationStatus.value == LocationStatus.pathLocation) {
+                      _locationNode.requestFocus();
+                    }
+                  });
+                },
+                child: Container(
+                  height: WaldFileToolButton.size,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: WaldPalette.neutral100,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Obx(() => _locationStatus.value == LocationStatus.bread
+                      ? buildBread()
+                      : buildPathLocation()),
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Obx(() {
+              switch (_locationStatus.value) {
+                case LocationStatus.bread:
+                  return WaldFileToolButton(
+                    tooltip: 'Search',
+                    icon: LucideIcons.search300,
+                    onPressed: () {
+                      _locationStatus.value = LocationStatus.fileSearchBar;
+                      Future.delayed(
+                          Duration.zero, () => _locationNode.requestFocus());
+                    },
+                  );
+                case LocationStatus.pathLocation:
+                  return WaldFileToolButton(
+                      tooltip: '', icon: waldIcon(Icons.close), onPressed: null);
+                case LocationStatus.fileSearchBar:
+                  return WaldFileToolButton(
+                    tooltip: 'Clear',
+                    icon: waldIcon(Icons.close),
+                    onPressed: () {
+                      onSearchText("", isLocal);
+                      _locationStatus.value = LocationStatus.bread;
+                    },
+                  );
+              }
+            }),
+            const SizedBox(width: 5),
+            menu(),
+          ],
+        ),
+      ],
     );
   }
 
-  Widget menu({bool isLocal = false}) {
-    var menuPos = RelativeRect.fill;
+  void _createFolder() {
+    final name = TextEditingController();
+    String? errorText;
+    _ffi.dialogManager.show((setState, close, context) {
+      name.addListener(() {
+        if (errorText != null) {
+          setState(() {
+            errorText = null;
+          });
+        }
+      });
+      submit() {
+        if (name.value.text.isNotEmpty) {
+          if (!PathUtil.validName(name.value.text,
+              controller.options.value.isWindows)) {
+            setState(() {
+              errorText = translate("Invalid folder name");
+            });
+            return;
+          }
+          controller.createDir(PathUtil.join(
+            controller.directory.value.path,
+            name.value.text,
+            controller.options.value.isWindows,
+          ));
+          close();
+        }
+      }
 
+      cancel() => close(false);
+      return CustomAlertDialog(
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            waldSvg("assets/folder_new.svg",
+                color: MyTheme.accent),
+            Text(
+              translate("Create Folder"),
+            ).paddingOnly(
+              left: 10,
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              decoration: InputDecoration(
+                labelText: translate(
+                  "Please enter the folder name",
+                ),
+                errorText: errorText,
+              ),
+              controller: name,
+              autofocus: true,
+            ).workaroundFreezeLinuxMint(),
+          ],
+        ),
+        actions: [
+          dialogButton(
+            "Cancel",
+            icon: Icon(waldIcon(Icons.close_rounded)),
+            onPressed: cancel,
+            isOutline: true,
+          ),
+          dialogButton(
+            "Ok",
+            icon: Icon(waldIcon(Icons.done_rounded)),
+            onPressed: submit,
+          ),
+        ],
+        onSubmit: submit,
+        onCancel: cancel,
+      );
+    });
+  }
+
+  Widget menu() {
+    // 고른 것이 없으면 '삭제'는 흐리게 둔다.
+    final canDelete = SelectedItems.valid(selectedItems.items).obs;
+    button(String text, VoidCallback proc, {RxBool? enabled}) =>
+        MenuEntryButton<String>(
+            childBuilder: (style) => Text(translate(text), style: style),
+            proc: proc,
+            enabled: enabled,
+            padding: kDesktopMenuPadding,
+            dismissOnClicked: true);
     final List<MenuEntryBase<String>> items = [
+      button('Back', () {
+        selectedItems.clear();
+        controller.goBack();
+      }),
+      button('Refresh', () => controller.refresh()),
+      MenuEntryDivider(),
+      button('Create Folder', _createFolder),
+      button('Delete', () async {
+        await controller.removeAction(selectedItems);
+        selectedItems.clear();
+      }, enabled: canDelete),
+      MenuEntryDivider(),
+      button(
+          'Select All',
+          () => setState(() =>
+              selectedItems.selectAll(controller.directory.value.entries))),
+      button('Unselect All', () => selectedItems.clear()),
       MenuEntrySwitch<String>(
         switchType: SwitchType.scheckbox,
         text: translate("Show Hidden Files"),
@@ -1071,49 +983,26 @@ class _FileManagerViewState extends State<FileManagerView> {
         padding: kDesktopMenuPadding,
         dismissOnClicked: true,
       ),
-      MenuEntryButton(
-          childBuilder: (style) => Text(translate("Select All"), style: style),
-          proc: () => setState(() =>
-              selectedItems.selectAll(controller.directory.value.entries)),
-          padding: kDesktopMenuPadding,
-          dismissOnClicked: true),
-      MenuEntryButton(
-          childBuilder: (style) =>
-              Text(translate("Unselect All"), style: style),
-          proc: () => selectedItems.clear(),
-          padding: kDesktopMenuPadding,
-          dismissOnClicked: true)
     ];
 
-    return Listener(
-      onPointerDown: (e) {
-        final x = e.position.dx;
-        final y = e.position.dy;
-        menuPos = RelativeRect.fromLTRB(x, y, x, y);
-      },
-      child: MenuButton(
-        tooltip: translate('More'),
-        onPressed: () => mod_menu.showMenu(
-          context: context,
-          position: menuPos,
-          items: items
-              .map(
-                (e) => e.build(
-                  context,
-                  MenuConfig(
-                      commonColor: CustomPopupMenuTheme.commonColor,
-                      height: CustomPopupMenuTheme.height,
-                      dividerHeight: CustomPopupMenuTheme.dividerHeight),
-                ),
-              )
-              .expand((i) => i)
-              .toList(),
-          elevation: 8,
-        ),
-        child: waldSvg("assets/dots.svg",
-            color: Theme.of(context).tabBarTheme.labelColor),
-        color: Theme.of(context).cardColor,
-        hoverColor: Theme.of(context).hoverColor,
+    return Builder(
+      builder: (context) => WaldFileToolButton(
+        tooltip: 'More',
+        icon: waldIcon(Icons.more_vert),
+        onPressed: () {
+          canDelete.value = SelectedItems.valid(selectedItems.items);
+          waldShowModMenu(
+              context,
+              items
+                  .map((e) => e.build(
+                      context,
+                      MenuConfig(
+                          commonColor: CustomPopupMenuTheme.commonColor,
+                          height: CustomPopupMenuTheme.height,
+                          dividerHeight: CustomPopupMenuTheme.dividerHeight)))
+                  .expand((i) => i)
+                  .toList());
+        },
       ),
     );
   }
@@ -1180,7 +1069,10 @@ class _FileManagerViewState extends State<FileManagerView> {
               entry.isFile ? readableFileSize(entry.size.toDouble()) : "";
           final lastModifiedStr = entry.isDrive
               ? " "
-              : "${entry.lastModified().toString().replaceAll(".000", "")}   ";
+              : entry.lastModified().toString().replaceAll(".000", "");
+          // Waldlust(DSK-07): 목록에는 '오늘 09:12'·'12-23 10:52'처럼 짧게, 초까지는 툴팁으로.
+          final modifiedStr =
+              entry.isDrive ? " " : waldFileTime(entry.lastModified());
           var secondaryPosition = RelativeRect.fromLTRB(0, 0, 0, 0);
           onTap() {
             final items = selectedItems;
@@ -1321,7 +1213,7 @@ class _FileManagerViewState extends State<FileManagerView> {
                                       message: lastModifiedStr,
                                       // Waldlust(DSK-07, 부록 A-36): n400 → n500(선택 n600), 숫자 고정폭.
                                       child: Text(
-                                        lastModifiedStr,
+                                        modifiedStr,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 12,
@@ -1333,7 +1225,7 @@ class _FileManagerViewState extends State<FileManagerView> {
                                             FontFeature.tabularFigures()
                                           ],
                                         ),
-                                      )),
+                                      ).marginOnly(left: 4)),
                                 ),
                               ),
                               onTap: onTap,
@@ -1753,7 +1645,8 @@ class _FileManagerViewState extends State<FileManagerView> {
                             .expand((i) => i)
                             .toList());
                   },
-                  iconSize: 20,
+                  iconSize: WaldSize.iconSm,
+                  boxSize: 22,
                 )
               ]);
   }
@@ -1788,7 +1681,8 @@ class _FileManagerViewState extends State<FileManagerView> {
                       Size(0, 0),
                     ),
                     padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 4, vertical: 8)),
+                        EdgeInsets.symmetric(horizontal: 4, vertical: 5)),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   onPressed: () => onPressed(
                     list.sublist(0, e.key + 1),
@@ -1820,11 +1714,13 @@ class _FileManagerViewState extends State<FileManagerView> {
       ..selection = TextSelection.collapsed(offset: text.length);
     return Row(
       children: [
-        waldSvg(
+        waldIconBox(
             _locationStatus.value == LocationStatus.pathLocation
-                ? "assets/folder.svg"
-                : "assets/search.svg",
-            color: Theme.of(context).tabBarTheme.labelColor),
+                ? waldIcon(Icons.folder_outlined)
+                : LucideIcons.search300,
+            box: 24,
+            size: WaldSize.iconSm,
+            color: WaldPalette.neutral500),
         Expanded(
           child: TextField(
             focusNode: _locationNode,
@@ -1832,10 +1728,11 @@ class _FileManagerViewState extends State<FileManagerView> {
             style: const TextStyle(fontSize: WaldSize.smallFont),
             decoration: InputDecoration(
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               isDense: true,
-              prefix: Padding(
-                padding: EdgeInsets.only(left: 4.0),
-              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             ),
             controller: textController,
             onSubmitted: (path) {

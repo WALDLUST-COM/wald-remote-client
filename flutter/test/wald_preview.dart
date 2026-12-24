@@ -359,8 +359,8 @@ class _FileTransferPreviewState extends State<_FileTransferPreview> {
   Widget build(BuildContext context) => Stack(children: [
         _page,
         Positioned(
-          left: 16,
-          bottom: 16,
+          left: 32,
+          bottom: 88,
           child: OutlinedButton(
               onPressed: _showOverwriteDialog, child: const Text('덮어쓰기 대화상자')),
         ),

@@ -2,14 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/common/widgets/wald_menu.dart';
 import 'package:flutter_hbb/common/widgets/wald_peer_search.dart';
+import 'package:flutter_hbb/desktop/widgets/wald_file_transfer.dart';
+import 'package:flutter_hbb/models/file_model.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/wald_online.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// 데스크탑 화면 정리(DSK-07): 검색 글자 표시, 메뉴 위치, 켜진 수, 정렬 값.
+// 데스크탑 화면 정리(DSK-07): 검색 글자 표시, 메뉴 위치, 켜진 수, 정렬 값, 전송 줄의 작업 고르기, 짧은 수정일.
 
 String? _marked(String text, String query) =>
     waldMatchRange(text, query)?.textInside(text);
+
+JobProgress _job(int id, JobState state) => JobProgress()
+  ..id = id
+  ..state = state;
 
 Peer _peer(String id) => Peer.fromJson({'id': id});
 
@@ -80,5 +86,24 @@ void main() {
   test('없어진 정렬 값으로 저장돼 있으면 이름순', () {
     expect(PeerSortType.of('Remote Host'), PeerSortType.name);
     expect(PeerSortType.of(PeerSortType.status), PeerSortType.status);
+  });
+
+  test('전송 줄은 진행 중 → 멈춤 → 실패 → 마지막 순으로 보인다', () {
+    expect(waldCurrentJob([]), isNull);
+    final done = _job(1, JobState.done);
+    final failed = _job(2, JobState.error);
+    final paused = _job(3, JobState.paused);
+    final running = _job(4, JobState.inProgress);
+    expect(waldCurrentJob([done, failed, paused, running])?.id, 4);
+    expect(waldCurrentJob([done, failed, paused])?.id, 3);
+    expect(waldCurrentJob([failed, done])?.id, 2);
+    expect(waldCurrentJob([_job(5, JobState.done), done])?.id, 1);
+  });
+
+  test('수정일은 올해면 월-일 시각, 지난해면 날짜만', () {
+    final now = DateTime(2026, 12, 24, 9);
+    expect(waldFileTime(DateTime(2026, 12, 23, 10, 52, 39), now: now),
+        '12-23 10:52');
+    expect(waldFileTime(DateTime(2022, 12, 24, 9), now: now), '2022-12-24');
   });
 }
