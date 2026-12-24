@@ -412,8 +412,15 @@ class _FileManagerPageState extends State<FileManagerPage>
               },
               onClear: () {
                 _jobsExpanded.value = false;
-                jobController.jobTable.removeWhere((job) =>
-                    job.state == JobState.done || job.state == JobState.error);
+                final finished = jobs
+                    .where((job) =>
+                        job.state == JobState.done ||
+                        job.state == JobState.error)
+                    .toList();
+                for (final job in finished) {
+                  jobController.jobTable.remove(job);
+                  jobController.cancelJob(job.id);
+                }
               },
             ),
           ],
