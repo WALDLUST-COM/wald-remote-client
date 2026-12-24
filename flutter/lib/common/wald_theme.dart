@@ -196,8 +196,12 @@ InputDecorationTheme waldInputTheme(Brightness brightness) {
 
 const _kButtonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(WaldSize.radius)));
-const _kButtonTextStyle =
-    TextStyle(fontSize: WaldSize.buttonFont, fontWeight: FontWeight.w500);
+/// 버튼과 메뉴는 이 스타일로 글자 스타일을 통째로 바꿔서 테마의 글꼴을 물려받지 않는다 — 글꼴을 직접 준다.
+/// `ButtonStyle.textStyle` 을 새로 정하는 곳은 모두 같다.
+final _kButtonTextStyle = TextStyle(
+    fontFamily: waldFontFamily,
+    fontSize: WaldSize.buttonFont,
+    fontWeight: FontWeight.w500);
 
 /// 버튼 라벨용 StrutStyle. 휴대폰처럼 한글이 대체 글꼴로 그려지면 라벨이 약 0.064em 위로 뜬다(그 글꼴의
 /// ascent/descent 가 비대칭). 줄 상자를 기본 글꼴 기준으로 고정하면(forceStrutHeight) 한글·영문 모두 세로
@@ -216,7 +220,7 @@ StrutStyle waldButtonStrut([double fontSize = WaldSize.buttonFont]) =>
 /// 데스크탑은 압축 밀도(28px·세로 여백 0)를 쓰지 않는다.
 ButtonStyle _waldButtonBase({required bool desktop}) => ButtonStyle(
       shape: const WidgetStatePropertyAll(_kButtonShape),
-      textStyle: const WidgetStatePropertyAll(_kButtonTextStyle),
+      textStyle: WidgetStatePropertyAll(_kButtonTextStyle),
       padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 16, vertical: 6)),
       minimumSize:

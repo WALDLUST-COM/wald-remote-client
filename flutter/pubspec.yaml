@@ -154,6 +154,8 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/
+    # Waldlust(DSK-07): 글꼴 라이선스 전문을 설치본에도 넣는다(SIL OFL 1.1 — 사본마다 고지와 전문).
+    - assets/fonts/Pretendard-LICENSE.txt
 
   fonts:
     - family: GestureIcons

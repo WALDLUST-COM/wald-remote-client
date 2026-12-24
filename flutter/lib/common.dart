@@ -1143,6 +1143,7 @@ void showToast(String text,
                 text,
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                    fontFamily: waldFontFamily,
                     decoration: TextDecoration.none,
                     fontWeight: FontWeight.w300,
                     fontSize: 18,
@@ -3856,6 +3857,7 @@ class ComboBox extends StatelessWidget {
             elevation: 16,
             underline: Container(),
             style: TextStyle(
+                fontFamily: waldFontFamily, // Waldlust(DSK-07)
                 color: enabled
                     ? Theme.of(context).textTheme.titleMedium?.color
                     : disabledTextColor(context, enabled)),
