@@ -1,7 +1,7 @@
 // Waldlust 새 버전 확인·앱 안 업데이트(명세 DSK-01 — 결정 D37, 2026-10-23 사용자 결정): 데스크탑 양방향(직원용) macOS·Windows 만.
 // - 확인: 어드민 공개 `/api/app/latest`(heartbeat 와 같은 서버). 시작 때·12시간마다, 그리고 화면이 부를 때(설정 > 정보).
 // - 받기: latest 의 `download`(`/api/app/download/<id>`)를 앱 로그인 토큰(Bearer — `access_token`)으로 받으며 SHA-256 을 재고
-//   latest 의 `sha256` 과 대조한다. 토큰이 없거나 401 이면 `login`(화면이 로그인을 권하거나 어드민 페이지를 연다).
+//   latest 의 `sha256` 과 대조한다. 그 sha256 은 게시 키 서명(`updateSig` — src/wald_update_sig.rs)이 맞을 때만 믿는다. 토큰이 없거나 401 이면 `login`(화면이 로그인을 권하거나 어드민 페이지를 연다).
 // - 설치: Windows 는 Inno 설치 파일을 조용히 실행(`/WALDUPDATE=1` — 설치 뒤 트레이·메인 창을 로그인 사용자로 다시 띄운다,
 //   res/inno/waldlust.iss). macOS 는 dmg 안 앱의 번들 ID·서명·Team ID 를 지금 앱과 대조해 실행 중인 번들과 바꾸고,
 //   이 프로세스가 끝나면 새 앱을 여는 도우미를 띄운 뒤 화면에 끝내라고(`quit`) 알린다.
@@ -35,7 +35,7 @@ struct Latest {
     sha256: String,
     size: u64,
     file_name: String,
-    /// 받기 전체 주소 — 비면 앱 안 업데이트를 할 수 없다(해시가 없거나 직원용이 아님 → 어드민 페이지)
+    /// 받기 전체 주소 — 비면 앱 안 업데이트를 할 수 없다(해시나 맞는 서명이 없음 등 → 어드민 페이지)
     download: String,
     /// 어드민 '원격 설치 파일'·'업데이트 내역' 전체 주소
     page: String,
@@ -266,14 +266,18 @@ fn fetch_latest() -> Result<Option<Latest>, String> {
         .and_then(|r| r.error_for_status())
         .and_then(|r| r.json::<serde_json::Value>())
         .map_err(|e| e.to_string())?;
-    let Some(version) = v["version"].as_str().filter(|x| !x.is_empty()) else {
-        return Ok(None);
-    };
+    Ok(parse_latest(&v, origin, crate::wald_update_sig::UPDATE_SIGN_KEYS))
+}
+
+/// `/api/app/latest` 응답 → 최신 게시 버전. 게시 전이거나 다른 브랜드의 응답이면 None.
+/// `keys` 로 확인한 게시 키 서명이 없으면 새 버전은 알리되 `download` 를 비운다(앱 안에서 받지 않고 어드민 페이지로).
+fn parse_latest(v: &serde_json::Value, origin: &str, keys: &[&str]) -> Option<Latest> {
+    let version = v["version"].as_str().filter(|x| !x.is_empty())?;
     // 응답이 이 빌드의 브랜드 것이 아니면 새 버전이 없는 것으로 본다(src/wald_brand.rs response_matches) —
     // 다른 브랜드나 일반 설치 파일로 덮어 설치하면 접속 비밀번호와 로그인 범위가 바뀐다.
-    if !crate::wald_brand::response_matches(brand, v["brand"].as_str()) {
+    if !crate::wald_brand::response_matches(crate::wald_brand::code(), v["brand"].as_str()) {
         log::warn!("wald update: the latest info is for another build, ignored");
-        return Ok(None);
+        return None;
     }
     // 어드민이 주는 경로는 같은 서버 안('/'로 시작)만 쓴다.
     let path = |k: &str, default: &str| {
@@ -289,17 +293,28 @@ fn fetch_latest() -> Result<Option<Latest>, String> {
         .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // 해시가 없으면 받은 파일을 대조할 수 없어 앱 안 업데이트를 하지 않는다(어드민 페이지로).
-    let download = if sha256.is_empty() { String::new() } else { path("download", "") };
-    Ok(Some(Latest {
+    let size = v["size"].as_u64().unwrap_or_default();
+    // 게시 키 서명(src/wald_update_sig.rs)이 없거나 이 빌드·이 파일 것이 아니면 받지 않는다.
+    let doc = crate::wald_update_sig::payload_for_this_build(version, &sha256, size);
+    let signed = !sha256.is_empty()
+        && crate::wald_update_sig::verify(
+            v["updateSig"].as_str().unwrap_or_default(),
+            doc.as_bytes(),
+            keys,
+        );
+    if !signed {
+        log::warn!("wald update: {version} has no valid update signature, in-app update disabled");
+    }
+    let download = if signed { path("download", "") } else { String::new() };
+    Some(Latest {
         version: version.to_owned(),
         sha256,
-        size: v["size"].as_u64().unwrap_or_default(),
+        size,
         file_name: v["fileName"].as_str().unwrap_or_default().to_owned(),
         download,
         page: path("page", "/installers"),
         changelog: path("changelog", "/changelog"),
-    }))
+    })
 }
 
 /// 화면 → Rust(main_get_common). `wald-update-state` = 상태 JSON.
@@ -1061,4 +1076,107 @@ fn run(cmd: &mut Command) -> Result<String, String> {
         return Err(format!("{cmd:?}: {} {}", o.status, String::from_utf8_lossy(&o.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbb_common::{base64, sodiumoxide::crypto::sign};
+    use serde_json::json;
+
+    const ORIGIN: &str = "https://admin.example";
+    const SIZE: u64 = 24125624;
+
+    fn key() -> (String, sign::SecretKey) {
+        let (pk, sk) = sign::gen_keypair();
+        #[allow(deprecated)]
+        let pk = base64::encode(pk.as_ref());
+        (pk, sk)
+    }
+
+    fn sign_doc(sk: &sign::SecretKey, doc: &str) -> String {
+        #[allow(deprecated)]
+        let sig = base64::encode(sign::sign_detached(doc.as_bytes(), sk).as_ref());
+        sig
+    }
+
+    /// 어드민 응답. `sig` 가 None 이면 서명 없이 게시한 것(1.5.20 까지의 게시본)과 같다.
+    fn answer(version: &str, sha256: &str, sig: Option<String>) -> serde_json::Value {
+        let mut v = json!({
+            "version": version,
+            "installerId": "windows",
+            "page": "/installers",
+            "sha256": sha256,
+            "size": SIZE,
+            "fileName": "waldlust-remote.exe",
+            "changelog": "/changelog",
+            "download": "/api/app/download/windows",
+        });
+        if let Some(sig) = sig {
+            v["updateSig"] = sig.into();
+        }
+        let brand = crate::wald_brand::code();
+        if !brand.is_empty() {
+            v["brand"] = brand.into();
+        }
+        v
+    }
+
+    #[test]
+    fn test_signed_release_is_downloadable() {
+        let (pk, sk) = key();
+        let (spare, spare_sk) = key();
+        let sha = "ab".repeat(32);
+        let doc = crate::wald_update_sig::payload_for_this_build("9.9.9", &sha, SIZE);
+        for sk in [&sk, &spare_sk] {
+            let v = answer("9.9.9", &sha, Some(sign_doc(sk, &doc)));
+            let l = parse_latest(&v, ORIGIN, &[&pk, &spare]).unwrap();
+            assert_eq!(l.version, "9.9.9");
+            assert_eq!(l.download, "https://admin.example/api/app/download/windows");
+        }
+    }
+
+    // 서명 없이 게시한 옛 설치 파일: 새 버전 안내와 어드민 페이지는 그대로이고 앱 안 받기만 하지 않는다.
+    #[test]
+    fn test_unsigned_release_is_announced_but_not_downloadable() {
+        let (pk, _) = key();
+        let v = answer("9.9.9", &"ab".repeat(32), None);
+        let l = parse_latest(&v, ORIGIN, &[&pk]).unwrap();
+        assert_eq!(l.version, "9.9.9");
+        assert_eq!(l.page, "https://admin.example/installers");
+        assert!(l.download.is_empty());
+    }
+
+    #[test]
+    fn test_signature_for_another_release_is_refused() {
+        let (pk, sk) = key();
+        let (_, stranger) = key();
+        let sha = "ab".repeat(32);
+        let doc = crate::wald_update_sig::payload_for_this_build("9.9.9", &sha, SIZE);
+        let sig = sign_doc(&sk, &doc);
+        let refused = |v: serde_json::Value| {
+            parse_latest(&v, ORIGIN, &[&pk]).unwrap().download.is_empty()
+        };
+        assert!(!refused(answer("9.9.9", &sha, Some(sig.clone()))));
+        // 파일·버전·크기가 서명한 것과 다르다
+        assert!(refused(answer("9.9.9", &"cd".repeat(32), Some(sig.clone()))));
+        assert!(refused(answer("9.9.10", &sha, Some(sig.clone()))));
+        let mut v = answer("9.9.9", &sha, Some(sig.clone()));
+        v["size"] = (SIZE + 1).into();
+        assert!(refused(v));
+        // 해시가 없거나 형식이 틀리다
+        assert!(refused(answer("9.9.9", "", Some(sig.clone()))));
+        // 모르는 키로 서명했다
+        assert!(refused(answer("9.9.9", &sha, Some(sign_doc(&stranger, &doc)))));
+        // 다른 변형의 설치 파일 서명이다
+        let own = format!("variant={}\n", crate::wald_variant::name());
+        assert!(doc.contains(&own));
+        let other = doc.replace(&own, "variant=other\n");
+        assert!(refused(answer("9.9.9", &sha, Some(sign_doc(&sk, &other)))));
+    }
+
+    #[test]
+    fn test_nothing_published() {
+        assert!(parse_latest(&json!({ "version": null }), ORIGIN, &[]).is_none());
+    }
 }
