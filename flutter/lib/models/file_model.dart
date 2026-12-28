@@ -13,6 +13,7 @@ import 'package:flutter_hbb/web/dummy.dart'
 import '../consts.dart';
 import 'model.dart';
 import 'platform_model.dart';
+import 'wald_file_home.dart';
 
 enum SortBy {
   name,
@@ -421,14 +422,20 @@ class FileController {
       return false;
     }
 
+    final pathBefore = directory.value.path;
     var opened = await tryOpenReadyDirs();
+    if (!opened) {
+      opened = await _waldOpenHomeFallback(pathBefore);
+    }
 
     await Future.delayed(Duration(seconds: 1));
 
     if (!opened) {
       // The peer may become ready during the reconnect delay, so retry the
       // same candidates instead of only retrying the default home directory.
-      await tryOpenReadyDirs();
+      if (!await tryOpenReadyDirs()) {
+        await _waldOpenHomeFallback(pathBefore);
+      }
     }
   }
 
@@ -507,12 +514,30 @@ class FileController {
   }
 
   void goToHomeDirectory() {
+    unawaited(_goToHomeDirectory().then<void>((_) {}));
+  }
+
+  Future<bool> _goToHomeDirectory() async {
     if (isLocal) {
-      openDirectory(homePath);
-      return;
+      return await openDirectory(homePath);
     }
     homePath = "";
-    openDirectory(homePath);
+    final pathBefore = directory.value.path;
+    if (await openDirectory(homePath)) return true;
+    return await _waldOpenHomeFallback(pathBefore);
+  }
+
+  // Waldlust(DSK-07): 홈 폴더 요청에 답하지 않는 Android 기기는 내부 저장공간을 연다(wald_file_home.dart).
+  Future<bool> _waldOpenHomeFallback(String pathBefore) async {
+    final path = waldHomeFallback(
+        isLocal: isLocal,
+        platform: rootState.target?.ffiModel.pi.platform,
+        home: homePath,
+        moved: directory.value.path != pathBefore);
+    if (path == null) return false;
+    if (!await _openDirectoryPath(path, isBack: true)) return false;
+    if (homePath.isEmpty) homePath = path;
+    return true;
   }
 
   void goBack() {
@@ -533,6 +558,10 @@ class FileController {
   Future<bool> _goToParentDirectory({bool isBack = false}) async {
     final isWindows = options.value.isWindows;
     final dirPath = directory.value.path;
+    // Waldlust(DSK-07): 아직 연 폴더가 없으면 dirname 이 "."(Android 는 최상위 "/")이 된다. 홈 폴더를 연다.
+    if (dirPath.isEmpty) {
+      return await _goToHomeDirectory();
+    }
     var parent = PathUtil.dirname(dirPath, isWindows);
     // specially for C:\, D:\, goto '/'
     if (parent == dirPath && isWindows) {
