@@ -103,6 +103,9 @@ class PermissionRequestTransparentActivity: Activity() {
                     }
                     waiting = this
                 }
+                // Waldlust(DSK-02): 화면 설정(회전·해상도 등)이 바뀌면 시스템이 이 화면을 다시 만든다. 앞서 물은 답은 다시 만든 화면으로
+                // 오므로 또 묻지 않는다. 다시 물으면 앞의 답을 받고 이 화면이 끝난 뒤에도 새 동의 창이 주인 없이 남는다.
+                if (savedInstanceState != null) return
                 val mediaProjectionManager =
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 // Waldlust(DSK-02 — 부록 A-83): Android 14+ 는 전체 화면만 묻는다. Android 16 이상 동의 창은 기본이 '앱 하나 공유'라
