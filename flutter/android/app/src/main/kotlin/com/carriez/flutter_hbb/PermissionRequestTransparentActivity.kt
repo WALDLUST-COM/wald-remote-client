@@ -5,10 +5,62 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 
 class PermissionRequestTransparentActivity: Activity() {
     private val logTag = "permissionRequest"
+
+    // Waldlust(DSK-02): 서비스가 띄운 동의 창은 답이 올 때까지 자동 승인을 되풀이해 켠다. 요청할 때 한 번(20초)만 켜면 부팅이 느린
+    // 셋톱박스에서 도우미 접근성이나 동의 창이 그 뒤에 떠, 누가 원격으로 접속할 때까지 창이 매장 화면을 가린다.
+    // 이 화면이 보이는 동안(바로 위에 동의 창이 있을 때)만, 한 번 보일 때 10분까지만 되풀이한다 — 다른 시스템 창을 잘못 누르지 않게.
+    private val autoAccept by lazy { intent.getBooleanExtra(EXT_WALD_AUTO_ACCEPT, false) }
+    private val acceptHandler = Handler(Looper.getMainLooper())
+    private var acceptUntil = 0L
+    private val acceptExpire = Runnable { InputService.autoAcceptProjection = false }
+    private val acceptRetry = object : Runnable {
+        override fun run() {
+            if (SystemClock.elapsedRealtime() >= acceptUntil) {
+                Log.w(logTag, "consent dialog still open, auto-accept retry stopped")
+                return
+            }
+            InputService.autoAcceptProjection = true
+            InputService.ctx?.tryAutoAcceptProjection()
+            WaldInputBridge.armProjectionAccept(ACCEPT_ARM_MS)
+            acceptHandler.removeCallbacks(acceptExpire)
+            acceptHandler.postDelayed(acceptExpire, ACCEPT_ARM_MS)
+            acceptHandler.postDelayed(this, ACCEPT_RETRY_MS)
+        }
+    }
+
+    companion object {
+        private const val ACCEPT_ARM_MS = 20_000L
+        private const val ACCEPT_RETRY_MS = 5_000L
+        private const val ACCEPT_RETRY_LIMIT_MS = 10 * 60_000L
+        // 답을 기다리는, 서비스가 띄운 동의 요청(메인 스레드에서만 쓴다)
+        private var waiting: PermissionRequestTransparentActivity? = null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!autoAccept || isFinishing) return
+        acceptUntil = SystemClock.elapsedRealtime() + ACCEPT_RETRY_LIMIT_MS
+        acceptHandler.removeCallbacks(acceptRetry)
+        acceptHandler.post(acceptRetry)
+    }
+
+    override fun onStop() {
+        acceptHandler.removeCallbacks(acceptRetry)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        acceptHandler.removeCallbacks(acceptRetry)
+        if (waiting === this) waiting = null
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -16,6 +68,14 @@ class PermissionRequestTransparentActivity: Activity() {
 
         when (intent.action) {
             ACT_REQUEST_MEDIA_PROJECTION -> {
+                if (autoAccept) {
+                    // 앞서 띄운 동의 창이 남아 있으면 닫는다. 두 창을 차례로 승인하면 Android 13 이하는 나중 승인이 진행 중인 화면 공유를 멈춘다.
+                    waiting?.let {
+                        it.finishActivity(REQ_REQUEST_MEDIA_PROJECTION)
+                        it.finish()
+                    }
+                    waiting = this
+                }
                 val mediaProjectionManager =
                     getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 // Waldlust(DSK-02 — 부록 A-83): Android 14+ 는 전체 화면만 묻는다. Android 16 이상 동의 창은 기본이 '앱 하나 공유'라
@@ -35,6 +95,12 @@ class PermissionRequestTransparentActivity: Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_REQUEST_MEDIA_PROJECTION) {
+            if (autoAccept) {
+                // 답을 받았다(승인·취소) — 남은 자동 승인을 끈다.
+                acceptHandler.removeCallbacksAndMessages(null)
+                InputService.autoAcceptProjection = false
+                if (waiting === this) WaldInputBridge.armProjectionAccept(0)
+            }
             if (resultCode == RESULT_OK && data != null) {
                 launchService(data)
             } else {

@@ -34,6 +34,7 @@ import java.util.*
 
 // intent action, extra
 const val ACT_REQUEST_MEDIA_PROJECTION = "REQUEST_MEDIA_PROJECTION"
+const val EXT_WALD_AUTO_ACCEPT = "EXT_WALD_AUTO_ACCEPT" // Waldlust(DSK-02): 서비스가 띄운 동의 창 — 떠 있는 동안 자동 승인
 const val ACT_INIT_MEDIA_PROJECTION_AND_SERVICE = "INIT_MEDIA_PROJECTION_AND_SERVICE"
 const val ACT_LOGIN_REQ_NOTIFY = "LOGIN_REQ_NOTIFY"
 const val EXT_INIT_FROM_BOOT = "EXT_INIT_FROM_BOOT"

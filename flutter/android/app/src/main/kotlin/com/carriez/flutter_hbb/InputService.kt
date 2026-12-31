@@ -739,7 +739,7 @@ class InputService : AccessibilityService() {
         tryAutoAcceptProjection()
     }
 
-    private fun tryAutoAcceptProjection() {
+    fun tryAutoAcceptProjection() {
         if (!autoAcceptProjection) return
         // MediaProjection 동의 팝업은 시스템UI/android 패키지에 뜬다. 다른 앱 팝업 오클릭 방지.
         // OEM(SUNMI 등) 커스텀 ROM 은 systemui 파생 패키지일 수 있어 substring 으로 매칭.
