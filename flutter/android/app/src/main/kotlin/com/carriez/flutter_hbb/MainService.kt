@@ -499,6 +499,7 @@ class MainService : Service() {
         val intent = Intent(this, PermissionRequestTransparentActivity::class.java).apply {
             action = ACT_REQUEST_MEDIA_PROJECTION
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            putExtra(EXT_WALD_AUTO_ACCEPT, true) // Waldlust(DSK-02): 창이 떠 있는 동안 자동 승인을 되풀이한다
         }
         startActivity(intent)
     }
