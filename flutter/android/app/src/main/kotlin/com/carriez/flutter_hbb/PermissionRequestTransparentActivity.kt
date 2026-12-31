@@ -1,6 +1,7 @@
 package com.carriez.flutter_hbb
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -15,13 +16,21 @@ class PermissionRequestTransparentActivity: Activity() {
 
     // Waldlust(DSK-02): 서비스가 띄운 동의 창은 답이 올 때까지 자동 승인을 되풀이해 켠다. 요청할 때 한 번(20초)만 켜면 부팅이 느린
     // 셋톱박스에서 도우미 접근성이나 동의 창이 그 뒤에 떠, 누가 원격으로 접속할 때까지 창이 매장 화면을 가린다.
-    // 이 화면이 보이는 동안(바로 위에 동의 창이 있을 때)만, 한 번 보일 때 10분까지만 되풀이한다 — 다른 시스템 창을 잘못 누르지 않게.
+    // 동의 창은 다른 앱 위에 뜨는 시스템 창이라, 매장 앱이 앞에 와서 이 화면이 멈춰도(onStop) 그대로 떠 있다. 그래서 이 화면이 보이는지가
+    // 아니라 동의 창이 열려 있는지(consentOpen)로 되풀이를 정하고 10분까지만 한다 — 다른 시스템 창을 잘못 누르지 않게.
     private val autoAccept by lazy { intent.getBooleanExtra(EXT_WALD_AUTO_ACCEPT, false) }
     private val acceptHandler = Handler(Looper.getMainLooper())
     private var acceptUntil = 0L
+    private var visible = false
     private val acceptExpire = Runnable { InputService.autoAcceptProjection = false }
     private val acceptRetry = object : Runnable {
         override fun run() {
+            if (!visible && !consentOpen()) {
+                // 이 화면이 가려진 채 답이 나왔다. 결과는 이 화면이 다시 앞에 올 때 온다 — 남은 자동 승인만 끈다.
+                acceptHandler.removeCallbacks(acceptExpire)
+                disarm()
+                return
+            }
             if (SystemClock.elapsedRealtime() >= acceptUntil) {
                 Log.w(logTag, "consent dialog still open, auto-accept retry stopped")
                 return
@@ -43,8 +52,26 @@ class PermissionRequestTransparentActivity: Activity() {
         private var waiting: PermissionRequestTransparentActivity? = null
     }
 
+    private fun disarm() {
+        InputService.autoAcceptProjection = false
+        if (waiting === this) WaldInputBridge.armProjectionAccept(0)
+    }
+
+    // 동의 창(시스템UI 액티비티)이 아직 우리 작업의 맨 위에 있는가. 자기 작업은 권한 없이 볼 수 있다.
+    // 최신 Android 는 다른 앱의 이름을 비워서 주므로 '우리 패키지가 아님'으로 본다.
+    @Suppress("DEPRECATION")
+    private fun consentOpen(): Boolean = try {
+        (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getRunningTasks(Int.MAX_VALUE).any { task ->
+            task.id == taskId && task.topActivity?.let { it.packageName != packageName } == true
+        }
+    } catch (e: Exception) {
+        Log.w(logTag, "consent dialog check failed: $e")
+        false
+    }
+
     override fun onStart() {
         super.onStart()
+        visible = true
         if (!autoAccept || isFinishing) return
         acceptUntil = SystemClock.elapsedRealtime() + ACCEPT_RETRY_LIMIT_MS
         acceptHandler.removeCallbacks(acceptRetry)
@@ -52,7 +79,7 @@ class PermissionRequestTransparentActivity: Activity() {
     }
 
     override fun onStop() {
-        acceptHandler.removeCallbacks(acceptRetry)
+        visible = false
         super.onStop()
     }
 
@@ -98,8 +125,7 @@ class PermissionRequestTransparentActivity: Activity() {
             if (autoAccept) {
                 // 답을 받았다(승인·취소) — 남은 자동 승인을 끈다.
                 acceptHandler.removeCallbacksAndMessages(null)
-                InputService.autoAcceptProjection = false
-                if (waiting === this) WaldInputBridge.armProjectionAccept(0)
+                disarm()
             }
             if (resultCode == RESULT_OK && data != null) {
                 launchService(data)
